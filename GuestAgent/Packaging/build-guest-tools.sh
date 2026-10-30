@@ -29,12 +29,14 @@ rm -rf "$OUTPUT_DIR"
 mkdir -p "$OUTPUT_DIR/contents"
 cp "$PACKAGE" "$OUTPUT_DIR/contents/Install MokaRig Guest Agent.pkg"
 
-# UDTO is an uncompressed raw image. Virtualization.framework can't attach a compressed or UDIF one,
-# whatever the file extension says.
-hdiutil create -quiet -srcfolder "$OUTPUT_DIR/contents" -volname "MokaRig Guest Tools" \
-	-fs HFS+ -format UDTO -o "$OUTPUT_DIR/GuestTools"
-mv "$OUTPUT_DIR/GuestTools.cdr" "$IMAGE"
-rm -rf "$OUTPUT_DIR/contents"
+# Virtualization.framework can't attach a compressed image, whatever the file extension says, so the
+# format is RAW. diskutil reports progress as it goes, so its output is shown only if it fails, and
+# the image path stays this script's last line of output.
+LOG="$OUTPUT_DIR/diskutil.log"
+diskutil image create from --format RAW --volumeName "MokaRig Guest Tools" \
+	"$OUTPUT_DIR/contents" "$IMAGE" >"$LOG" 2>&1 \
+	|| { cat "$LOG" >&2; exit 1; }
+rm -rf "$OUTPUT_DIR/contents" "$LOG"
 
 echo "$INPUTS" > "$STAMP"
 echo "$IMAGE"

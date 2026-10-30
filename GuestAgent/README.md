@@ -37,7 +37,7 @@ Packaging/build-pkg.sh 0.1.0
 The second command writes `.build/pkg/MokaRigGuestAgent-0.1.0.pkg`. Without signing identities the
 package is ad-hoc signed, which is enough for testing. `build-pkg.sh` documents the signing variables.
 
-`Packaging/build-guest-tools.sh` wraps that package in `GuestTools.img`, a raw HFS+ disk image. The
+`Packaging/build-guest-tools.sh` wraps that package in `GuestTools.img`, a raw APFS disk image. The
 MokaRig app target runs it through a build phase and ships the image in its resources.
 
 `Tests/EndToEnd/fake-host.py` plays the host against a built binary over a pseudo-terminal, using a
