@@ -18,6 +18,10 @@ enum VMError: LocalizedError {
 	case configurationInvalid(String)
 	case duplicateFailed(String)
 	case nameInUse(String)
+	case snapshotFailed(String)
+	case suspendFailed(String)
+	case resumeFailed(String)
+	case diskResizeFailed(String)
 
 	var errorDescription: String? {
 		switch self {
@@ -35,6 +39,14 @@ enum VMError: LocalizedError {
 			return "The virtual machine couldn't be duplicated: \(reason)"
 		case .nameInUse(let name):
 			return "A virtual machine named “\(name)” already exists."
+		case .snapshotFailed(let reason):
+			return "The snapshot operation failed: \(reason)"
+		case .suspendFailed(let reason):
+			return "The virtual machine couldn't be suspended, so it's still running: \(reason)"
+		case .resumeFailed(let reason):
+			return "The virtual machine couldn't resume from its saved state: \(reason)\n\nA shared folder or the installer media it was using may be missing. To start it normally instead, discard the saved state."
+		case .diskResizeFailed(let reason):
+			return "The disk couldn't be resized: \(reason)"
 		}
 	}
 }

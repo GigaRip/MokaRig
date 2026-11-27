@@ -46,6 +46,10 @@ struct VMMetadata: Codable, Equatable, Sendable {
 	/// guest agent installer. Ignored without `shareClipboard`, and by Linux guests.
 	var attachGuestTools: Bool
 
+	/// Folders on the Mac shared with the guest. A macOS guest needs macOS 13 or later to see them; a
+	/// Linux guest mounts them by hand.
+	var sharedFolders: [SharedFolder]
+
 	/// A lineage ID identifying VMs that are byte-for-byte copies of one another. Every VM gets a
 	/// unique one at creation; a copy — whether made through Duplicate or by copying the bundle in
 	/// Finder (which inherits this value) — shares it. VMs that share an ID also share a guest identity
@@ -97,6 +101,7 @@ struct VMMetadata: Codable, Equatable, Sendable {
 		attachMouse: false,
 		shareClipboard: true,
 		attachGuestTools: true,
+		sharedFolders: [],
 		cloneGroup: UUID())
 
 	/// Sensible defaults for a new macOS guest.
@@ -113,6 +118,7 @@ struct VMMetadata: Codable, Equatable, Sendable {
 		attachMouse: false,
 		shareClipboard: true,
 		attachGuestTools: true,
+		sharedFolders: [],
 		cloneGroup: UUID())
 }
 
@@ -120,7 +126,7 @@ extension VMMetadata {
 	private enum CodingKeys: String, CodingKey {
 		case guestOS, cpuCount, memorySizeInBytes, displayWidthInPixels, displayHeightInPixels
 		case pixelsPerInch, needsInstall, installerMediaPath, dynamicResolution, attachMouse
-		case shareClipboard, attachGuestTools, cloneGroup
+		case shareClipboard, attachGuestTools, sharedFolders, cloneGroup
 	}
 
 	/// Custom decoding so a `Config.json` written before `attachMouse` or `shareClipboard` existed still
@@ -142,6 +148,7 @@ extension VMMetadata {
 		// Defaults to on, unlike the settings above: a VM already sharing its clipboard needs the disk
 		// to get the agent, and the disk has no effect on a VM that isn't.
 		attachGuestTools = try container.decodeIfPresent(Bool.self, forKey: .attachGuestTools) ?? true
+		sharedFolders = try container.decodeIfPresent([SharedFolder].self, forKey: .sharedFolders) ?? []
 		cloneGroup = try container.decode(UUID.self, forKey: .cloneGroup)
 	}
 }

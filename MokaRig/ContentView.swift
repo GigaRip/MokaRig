@@ -38,7 +38,7 @@ struct ContentView: View {
 					Label {
 						VStack(alignment: .leading, spacing: 2) {
 							Text(listing.name)
-							Text("\(listing.metadata.guestOS.displayName) • \(stateDescription(listing.id))")
+							Text("\(listing.metadata.guestOS.displayName) • \(stateDescription(listing))")
 								.font(.caption)
 								.foregroundStyle(.secondary)
 						}
@@ -99,12 +99,13 @@ struct ContentView: View {
 	}
 
 	/// A short run-state word for the sidebar subtitle, mirroring the detail view's wording.
-	private func stateDescription(_ id: VMBundle.ID) -> String {
-		switch runner.liveInstance(for: id)?.state ?? .stopped {
-		case .stopped: return "Stopped"
-		case .starting: return "Starting…"
+	private func stateDescription(_ listing: VMListing) -> String {
+		switch runner.liveInstance(for: listing.id)?.state ?? .stopped {
+		case .stopped: return listing.isSuspended ? "Suspended" : "Stopped"
+		case .starting: return listing.isSuspended ? "Resuming…" : "Starting…"
 		case .running: return "Running"
 		case .stopping: return "Stopping…"
+		case .suspending: return "Suspending…"
 		case .failed: return "Failed"
 		}
 	}

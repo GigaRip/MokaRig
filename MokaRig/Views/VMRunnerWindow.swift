@@ -95,10 +95,14 @@ private struct VMRunnerContent: View {
 								height: listing.metadata.displayHeightInPixels),
 			reconfiguresDisplayOnResize: listing.metadata.dynamicResolution,
 			shouldClose: {
-				// Closing a running VM powers it off, so veto the close and confirm first, like
-				// the power button. The close proceeds once confirmed, or if the VM isn't running.
+				// Closing a running VM stops it, so veto the close and ask how first. The close
+				// proceeds once the VM has stopped, or right away if it isn't running.
 				if closeConfirmed || !runner.isActive(listing.id) { return true }
-				isConfirmingClose = true
+				if runner.liveInstance(for: listing.id)?.state == .suspending {
+					closeConfirmed = true
+				} else {
+					isConfirmingClose = true
+				}
 				return false
 			},
 			keyboardCaptured: $keyboardCaptured,
@@ -138,11 +142,16 @@ private struct VMRunnerContent: View {
 						Button {
 							runner.start(listing)
 						} label: {
-							Label("Start", systemImage: "play.fill")
+							Label(listing.isSuspended ? "Resume" : "Start", systemImage: "play.fill")
 						}
 					default:
-						// Graceful shutdown is only offered once the guest is fully up.
+						// Suspend and graceful shutdown are only offered once the guest is fully up.
 						if state == .running {
+							Button {
+								runner.suspend(listing.id)
+							} label: {
+								Label("Suspend", systemImage: "pause.fill")
+							}
 							Button {
 								runner.requestStop(listing.id)
 							} label: {
@@ -154,10 +163,18 @@ private struct VMRunnerContent: View {
 						} label: {
 							Label("Force Stop", systemImage: "power")
 						}
+						.disabled(state == .suspending)
 					}
 				}
 			}
 			.overlay { statusOverlay(for: state) }
+			.alert("Couldn’t Suspend “\(listing.name)”",
+				   isPresented: Binding(get: { instance?.suspendFailure != nil },
+										set: { if !$0 { instance?.suspendFailure = nil } })) {
+				Button("OK", role: .cancel) { }
+			} message: {
+				Text(instance?.suspendFailure ?? "")
+			}
 			.onAppear {
 				let instance = runner.makeInstance(for: listing)
 				if instance.state == .stopped { instance.start() }
@@ -173,6 +190,10 @@ private struct VMRunnerContent: View {
 					if closeConfirmed { dismiss() }
 				}
 			}
+			.onChange(of: instance?.suspendFailure) { _, failure in
+				// The VM is still running, so the window stays open to show why.
+				if failure != nil { closeConfirmed = false }
+			}
 			.onChange(of: guestPixelSize) { _, size in
 				rememberFitToWindowSize(size)
 			}
@@ -184,15 +205,24 @@ private struct VMRunnerContent: View {
 			} message: {
 				Text("Unsaved work in the guest may be lost — this is like pulling the plug.")
 			}
-			.confirmationDialog("Do you want to force “\(listing.name)” to power off?",
+			.confirmationDialog("“\(listing.name)” is still running.",
 								isPresented: $isConfirmingClose, titleVisibility: .visible) {
+				if state == .running {
+					Button("Suspend") {
+						closeConfirmed = true
+						runner.suspend(listing.id)
+					}
+					.keyboardShortcut(.defaultAction)
+				}
 				Button("Force Stop", role: .destructive) {
 					closeConfirmed = true
 					runner.forceStop(listing.id)
 					dismiss()
 				}
 			} message: {
-				Text("Closing this window powers off the VM. Unsaved work in the guest may be lost.")
+				Text(state == .running
+					 ? "Closing this window stops the VM. Suspend it to pick up where you left off, or force it to power off, which may lose unsaved work in the guest."
+					 : "Closing this window powers off the VM. Unsaved work in the guest may be lost.")
 			}
 	}
 
@@ -243,6 +273,15 @@ private struct VMRunnerContent: View {
 
 	@ViewBuilder private func statusOverlay(for state: VMRunState) -> some View {
 		switch state {
+		case .stopped where listing.isSuspended:
+			ContentUnavailableView {
+				Label("Suspended", systemImage: "pause.circle")
+			} description: {
+				Text("This virtual machine is suspended.\n\nPress Resume \(Image(systemName: "play.circle")) in the toolbar to pick up where it left off.")
+			}
+			.fixedSize()
+			.padding(.horizontal, 24)
+			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 		case .stopped:
 			// The builder form plus fixedSize overrides ContentUnavailableView's narrow description
 			// column, which would otherwise wrap this short sentence. fixedSize is applied to the whole
@@ -257,7 +296,11 @@ private struct VMRunnerContent: View {
 			.padding(.horizontal, 24)
 			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 		case .starting:
-			ProgressView("Starting…")
+			ProgressView(listing.isSuspended ? "Resuming…" : "Starting…")
+				.padding()
+				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+		case .suspending:
+			ProgressView("Suspending…")
 				.padding()
 				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
 		case .failed(let message):

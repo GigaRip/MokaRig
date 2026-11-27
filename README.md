@@ -36,6 +36,11 @@ few deliberate principles:
 - Create and run **macOS** virtual machines.
 - Manage a library of virtual machines, each with its own configuration
   (CPU, memory, and display resolution).
+- Take **snapshots** of a virtual machine and restore it to any of them later.
+- **Share folders** on your Mac with a virtual machine, read-only or read-write.
+- **Grow the disk** of a Linux virtual machine when it runs out of room.
+- **Suspend** a running virtual machine and resume it later, right where it left off — even
+  after quitting MokaRig or restarting your Mac.
 - Run each virtual machine in its own window.
 - Automatic updates via [Sparkle](https://sparkle-project.org).
 

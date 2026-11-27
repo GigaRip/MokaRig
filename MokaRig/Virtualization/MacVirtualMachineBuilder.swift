@@ -13,14 +13,18 @@ import Virtualization
 /// Builds a `VZVirtualMachineConfiguration` for a macOS guest from a VM bundle.
 enum MacVirtualMachineBuilder {
 	/// Builds a configuration for a macOS VM whose platform data already exists in the bundle.
-	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata) throws -> VZVirtualMachineConfiguration {
+	/// - Parameter macAddress: The network device's MAC address, to match the one a saved state was
+	///   taken with. Nil lets Virtualization pick a random one.
+	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata,
+								  macAddress: VZMACAddress? = nil) throws -> VZVirtualMachineConfiguration {
 		let platform = try makePlatform(bundle: bundle)
-		return try makeConfiguration(bundle: bundle, metadata: metadata, platform: platform)
+		return try makeConfiguration(bundle: bundle, metadata: metadata, platform: platform, macAddress: macAddress)
 	}
 
 	/// Builds a configuration using an explicit platform (used during first-time installation).
 	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata,
-								  platform: VZMacPlatformConfiguration) throws -> VZVirtualMachineConfiguration {
+								  platform: VZMacPlatformConfiguration,
+								  macAddress: VZMACAddress? = nil) throws -> VZVirtualMachineConfiguration {
 		let configuration = VZVirtualMachineConfiguration()
 		configuration.platform = platform
 		configuration.bootLoader = VZMacOSBootLoader()
@@ -41,6 +45,9 @@ enum MacVirtualMachineBuilder {
 
 		let network = VZVirtioNetworkDeviceConfiguration()
 		network.attachment = VZNATNetworkDeviceAttachment()
+		if let macAddress {
+			network.macAddress = macAddress
+		}
 		configuration.networkDevices = [network]
 
 		// A Mac keyboard (not a generic USB one) so the guest gets Mac-specific key events — the
@@ -71,6 +78,12 @@ enum MacVirtualMachineBuilder {
 			if metadata.attachGuestTools, let guestTools = makeGuestToolsDisk() {
 				configuration.storageDevices.append(guestTools)
 			}
+		}
+
+		// Left off during installation, like the clipboard port: nothing in the installer uses it.
+		if !metadata.needsInstall,
+		   let sharedFolders = VZVirtioFileSystemDeviceConfiguration.sharedFolders(metadata.sharedFolders, guestOS: .macOS) {
+			configuration.directorySharingDevices = [sharedFolders]
 		}
 
 		do {

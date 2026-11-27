@@ -13,10 +13,23 @@ import Sparkle
 @main
 struct MokaRigApp: App {
 	/// The shared library of virtual machines, discovered on disk.
-	@State private var library = VMLibrary()
+	@State private var library: VMLibrary
 
 	/// The shared registry of live VM instances, so run state is visible across windows.
-	@State private var runner = VMRunner()
+	@State private var runner: VMRunner
+
+	@NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+
+	init() {
+		let library = VMLibrary()
+		let runner = VMRunner()
+		// Suspending and resuming write and delete files inside a bundle, which the library's folder
+		// watcher doesn't see.
+		runner.onSavedStateChange = { library.reload() }
+		AppDelegate.runner = runner
+		_library = State(initialValue: library)
+		_runner = State(initialValue: runner)
+	}
 
 	/// The identifier of the auxiliary window used to run and display a single VM.
 	static let runnerWindowID = "vm-runner"
