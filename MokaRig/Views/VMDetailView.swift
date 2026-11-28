@@ -45,7 +45,7 @@ struct VMDetailView: View {
 				detailRow("Compute", value: metadata.cpuCount == 1 ? "1 Core" : "\(metadata.cpuCount) Cores",
 						  systemImage: "cpu")
 				detailRow("Memory", value: memoryDescription(metadata.memorySizeInBytes), systemImage: "memorychip")
-				detailRow("Storage", value: storageDescription(listing.bundle), systemImage: "internaldrive")
+				detailRow("Storage", value: listing.bundle.diskSizeAndUsageDescription, systemImage: "internaldrive")
 				if metadata.guestOS == .macOS {
 					detailRow("Pointer", value: metadata.attachMouse ? "Trackpad & Mouse" : "Trackpad",
 							  systemImage: "cursorarrow")
@@ -446,15 +446,6 @@ struct VMDetailView: View {
 
 	private func memoryDescription(_ bytes: UInt64) -> String {
 		let gigabytes = Double(bytes) / 1_073_741_824
-		return String(format: "%.0f GB", gigabytes)
-	}
-
-	private func storageDescription(_ bundle: VMBundle) -> String {
-		guard let bytes = bundle.diskImageSizeInBytes else { return "—" }
-		let gigabytes = Double(bytes) / 1_073_741_824
-		if gigabytes >= 1024 {
-			return String(format: "%.0f TB", gigabytes / 1024)
-		}
 		return String(format: "%.0f GB", gigabytes)
 	}
 }

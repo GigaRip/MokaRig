@@ -124,7 +124,7 @@ private struct VMRunnerContent: View {
 							specChip(listing.metadata.cpuCount == 1 ? "1 Core" : "\(listing.metadata.cpuCount) Cores",
 									 systemImage: "cpu")
 							specChip(memoryDescription(listing.metadata.memorySizeInBytes), systemImage: "memorychip")
-							specChip(storageDescription(listing.bundle), systemImage: "internaldrive")
+							specChip(listing.bundle.diskSizeDescription, systemImage: "internaldrive")
 							specChip(sizeChipText, systemImage: "display")
 							if listing.metadata.dynamicResolution {
 								specChip("Fit to Window", systemImage: "arrow.up.left.and.arrow.down.right")
@@ -260,15 +260,6 @@ private struct VMRunnerContent: View {
 
 	private func memoryDescription(_ bytes: UInt64) -> String {
 		String(format: "%.0f GB", Double(bytes) / 1_073_741_824)
-	}
-
-	private func storageDescription(_ bundle: VMBundle) -> String {
-		guard let bytes = bundle.diskImageSizeInBytes else { return "—" }
-		let gigabytes = Double(bytes) / 1_073_741_824
-		if gigabytes >= 1024 {
-			return String(format: "%.0f TB", gigabytes / 1024)
-		}
-		return String(format: "%.0f GB", gigabytes)
 	}
 
 	@ViewBuilder private func statusOverlay(for state: VMRunState) -> some View {

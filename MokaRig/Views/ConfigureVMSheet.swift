@@ -22,8 +22,8 @@ struct ConfigureVMSheet: View {
 	@State private var name: String
 	@State private var cpuCount: Int
 	@State private var memoryGB: Int
-	/// The disk size in GB, or nil when the disk image's size can't be read.
-	@State private var diskGB: Int?
+	/// The size in GB to grow the disk to, or nil to leave it as it is.
+	@State private var newDiskGB: Int?
 	@State private var resolution: DisplayResolution
 	@State private var dynamicResolution: Bool
 	@State private var retina: Bool
@@ -41,7 +41,6 @@ struct ConfigureVMSheet: View {
 		_name = State(initialValue: listing.name)
 		_cpuCount = State(initialValue: metadata.cpuCount)
 		_memoryGB = State(initialValue: max(1, Int(metadata.memorySizeInBytes / 1_073_741_824)))
-		_diskGB = State(initialValue: Self.currentDiskGB(of: listing))
 		// Match the stored resolution to a preset, or synthesize a one-off entry so the picker
 		// always has a selection that reflects the VM's current display size.
 		let preset = DisplayResolution.presets.first {
@@ -74,10 +73,10 @@ struct ConfigureVMSheet: View {
 		return Array(Set(base + [memoryGB])).sorted()
 	}
 
-	/// Disk sizes (GB) offered: the current one and the larger presets, since a disk only grows.
-	private var diskOptions: [Int] {
-		guard let currentGB = Self.currentDiskGB(of: listing) else { return [] }
-		return [currentGB] + NewVMSheet.storageOptionsGB.filter { $0 > currentGB }
+	/// The sizes (GB) the disk can grow to: the presets larger than it is now.
+	private var largerDiskOptions: [Int] {
+		guard let currentBytes = listing.bundle.diskImageSizeInBytes else { return [] }
+		return NewVMSheet.storageOptionsGB.filter { UInt64($0) * DiskSize.bytesPerGigabyte > currentBytes }
 	}
 
 	/// Display presets offered, always including the VM's current resolution.
@@ -133,15 +132,16 @@ struct ConfigureVMSheet: View {
 						}
 						// A macOS guest keeps its recovery partition at the end of the disk, where it blocks
 						// the main volume from growing into added space, so only Linux disks are resizable.
-						if listing.metadata.guestOS == .linux, diskOptions.count > 1 {
-							Picker(selection: $diskGB) {
-								ForEach(diskOptions, id: \.self) { gb in
-									Text(Self.storageTitle(gb)).tag(Optional(gb))
+						if listing.metadata.guestOS == .linux, !largerDiskOptions.isEmpty {
+							Picker(selection: $newDiskGB) {
+								Text(listing.bundle.diskSizeDescription).tag(Int?.none)
+								ForEach(largerDiskOptions, id: \.self) { gb in
+									Text(DiskSize.description(gigabytes: gb)).tag(Optional(gb))
 								}
 							} label: {
 								VStack(alignment: .leading, spacing: 2) {
 									Label("Storage", systemImage: "internaldrive")
-									Text(isGrowingDisk
+									Text(newDiskGB != nil
 										 ? "The disk can't be made smaller again. Afterwards, extend the partition and file system inside the guest, for example with growpart, then resize2fs or btrfs filesystem resize."
 										 : "A disk can be made larger, not smaller.")
 										.font(.caption)
@@ -150,7 +150,7 @@ struct ConfigureVMSheet: View {
 							}
 						} else {
 							LabeledContent {
-								Text(storageDescription)
+								Text(listing.bundle.diskSizeDescription)
 									.foregroundStyle(.secondary)
 							} label: {
 								Label("Storage", systemImage: "internaldrive")
@@ -318,32 +318,6 @@ struct ConfigureVMSheet: View {
 
 	// MARK: - Derived state
 
-	private var storageDescription: String {
-		guard let bytes = listing.bundle.diskImageSizeInBytes else { return "—" }
-		let gigabytes = Double(bytes) / 1_073_741_824
-		if gigabytes >= 1024 {
-			return String(format: "%.0f TB", gigabytes / 1024)
-		}
-		return String(format: "%.0f GB", gigabytes)
-	}
-
-	/// The disk's size in whole GB, or nil if it can't be read or isn't a whole number of GB, in
-	/// which case no larger sizes are offered.
-	private static func currentDiskGB(of listing: VMListing) -> Int? {
-		guard let bytes = listing.bundle.diskImageSizeInBytes, bytes > 0,
-			  bytes.isMultiple(of: 1_073_741_824) else { return nil }
-		return Int(bytes / 1_073_741_824)
-	}
-
-	private static func storageTitle(_ gb: Int) -> String {
-		gb >= 1024 && gb.isMultiple(of: 1024) ? "\(gb / 1024) TB" : "\(gb) GB"
-	}
-
-	private var isGrowingDisk: Bool {
-		guard let diskGB, let currentGB = Self.currentDiskGB(of: listing) else { return false }
-		return diskGB > currentGB
-	}
-
 	private var resolvedName: String {
 		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
 		return trimmed.isEmpty ? listing.name : trimmed
@@ -388,8 +362,8 @@ struct ConfigureVMSheet: View {
 			// Rename first: it's the only step that can fail on a name collision, and doing it before
 			// writing config leaves nothing to unwind if it throws. A no-op rename returns `listing`.
 			let renamed = try library.rename(listing, to: resolvedName)
-			if isGrowingDisk, let diskGB {
-				try library.growDisk(of: renamed, toSizeInBytes: UInt64(diskGB) * 1_073_741_824)
+			if let newDiskGB {
+				try library.growDisk(of: renamed, toSizeInBytes: UInt64(newDiskGB) * DiskSize.bytesPerGigabyte)
 			}
 			try library.update(renamed, metadata: metadata)
 			// Drop any cached instance so the next launch rebuilds from the edited config (e.g.
