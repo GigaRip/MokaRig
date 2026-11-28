@@ -25,12 +25,22 @@ struct VirtualMachineHostView: NSViewRepresentable {
 	/// Reflects whether the guest currently holds keyboard focus: captured on a click inside the VM,
 	/// released by clicking the title bar or another window. Drives the runner window's input indicator.
 	@Binding var keyboardCaptured: Bool
+	/// A click on the runner window's keyboard indicator, asking for the guest to get keyboard focus.
+	/// A new `id` is a new request.
+	var captureRequest: CaptureRequest?
 	/// Whether the guest is running. When it isn't, any capture is released so focus returns to the host
 	/// and the indicator resets — a powered-off guest can't receive input.
 	var guestIsRunning: Bool
 	/// Reports the guest's live backing-pixel resolution as the window resizes, but only in Fit to Window
 	/// mode (where the guest actually re-resolutions). Lets the UI show the current size and remember it.
 	var onGuestPixelSizeChange: ((CGSize) -> Void)?
+
+	struct CaptureRequest: Equatable {
+		var id: Int
+		/// The number of the mouse event that made the request. A mouse-up carries its mouse-down's
+		/// number, which is how a click that just released the keyboard is recognised.
+		var eventNumber: Int?
+	}
 
 	/// The smallest content width the runner window may shrink to.
 	private static let minimumContentWidth: CGFloat = 560
@@ -53,6 +63,16 @@ struct VirtualMachineHostView: NSViewRepresentable {
 		nsView.virtualMachine = virtualMachine
 		// Per-VM setting: either follow the window (dynamic) or keep a fixed guest resolution.
 		nsView.automaticallyReconfiguresDisplay = reconfiguresDisplayOnResize
+
+		// Deferred for the same reason as the release below.
+		if let captureRequest, captureRequest.id != context.coordinator.lastCaptureRequestID {
+			context.coordinator.lastCaptureRequestID = captureRequest.id
+			if guestIsRunning {
+				DispatchQueue.main.async { [weak nsView] in
+					nsView?.captureUnlessReleased(byEventNumber: captureRequest.eventNumber)
+				}
+			}
+		}
 
 		// Drop any capture once the guest stops. Deferred so the resulting binding update doesn't
 		// mutate SwiftUI state from within this update pass.
@@ -81,6 +101,7 @@ struct VirtualMachineHostView: NSViewRepresentable {
 		private weak var forwardingDelegate: NSWindowDelegate?
 		/// The hosted VM view, so full-screen transitions can toggle system-key capture on it.
 		weak var vmView: CapturingVMView?
+		var lastCaptureRequestID: Int?
 		/// Vetoes/permits the window close; supplied by the representable.
 		var shouldClose: (() -> Bool)?
 		/// Reports the guest's live pixel size on resize (Fit to Window only).
@@ -252,6 +273,7 @@ final class CapturingVMView: VZVirtualMachineView {
 
 	private var wantsCapture = false
 	private var releaseClickMonitor: Any?
+	private var releasingEventNumber: Int?
 
 	override var acceptsFirstResponder: Bool { wantsCapture }
 
@@ -264,6 +286,15 @@ final class CapturingVMView: VZVirtualMachineView {
 	func capture() {
 		wantsCapture = true
 		if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+	}
+
+	/// Gives the guest keyboard focus for a click on the keyboard indicator, making that click a
+	/// toggle. Any click outside this view releases the keyboard on mouse-down, the indicator's
+	/// included, so by the time its action runs on mouse-up the keyboard is never captured. The click
+	/// that just released it must leave it released.
+	func captureUnlessReleased(byEventNumber eventNumber: Int?) {
+		if let eventNumber, eventNumber == releasingEventNumber { return }
+		capture()
 	}
 
 	/// Returns keyboard focus to the host.
@@ -295,7 +326,10 @@ final class CapturingVMView: VZVirtualMachineView {
 		// title bar still drags and toolbar buttons still work.
 		releaseClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
 			guard let self, self.wantsCapture, event.window === self.window else { return event }
-			if !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) { self.release() }
+			if !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) {
+				self.releasingEventNumber = event.eventNumber
+				self.release()
+			}
 			return event
 		}
 	}

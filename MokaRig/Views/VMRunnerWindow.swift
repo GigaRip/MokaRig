@@ -54,6 +54,7 @@ private struct VMRunnerContent: View {
 	@State private var closeConfirmed = false
 	/// Whether the guest currently holds keyboard focus (clicked into) versus the host (title bar).
 	@State private var keyboardCaptured = false
+	@State private var captureRequest: VirtualMachineHostView.CaptureRequest?
 	/// The guest's live pixel resolution while in Fit to Window mode; `.zero` until first reported.
 	@State private var guestPixelSize: CGSize = .zero
 	/// Debounces writing the Fit-to-Window size back to the VM's config as the user drags to resize.
@@ -83,8 +84,8 @@ private struct VMRunnerContent: View {
 	/// Tooltip for the keyboard-capture indicator, explaining which way input is currently routed.
 	private var keyboardHelp: String {
 		keyboardCaptured
-			? "Keyboard input is going to the virtual machine. Click the title bar to return control to the host."
-			: "Click inside the window to send keyboard input to the virtual machine."
+			? "Keyboard input is going to the virtual machine. Click here or the title bar to return control to the host."
+			: "Click here or inside the window to send keyboard input to the virtual machine."
 	}
 
 	var body: some View {
@@ -107,6 +108,7 @@ private struct VMRunnerContent: View {
 				return false
 			},
 			keyboardCaptured: $keyboardCaptured,
+			captureRequest: captureRequest,
 			guestIsRunning: state == .running,
 			onGuestPixelSizeChange: { guestPixelSize = $0 })
 			.background(.black)
@@ -138,9 +140,17 @@ private struct VMRunnerContent: View {
 									.buttonStyle(.plain)
 									.foregroundStyle(.secondary)
 							}
-							Image(systemName: keyboardCaptured ? "keyboard.fill" : "keyboard")
-								.foregroundStyle(keyboardCaptured ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
-								.help(keyboardHelp)
+							Button {
+								captureRequest = .init(id: (captureRequest?.id ?? 0) + 1,
+													   eventNumber: NSApp.currentEvent?.eventNumber)
+							} label: {
+								Image(systemName: keyboardCaptured ? "keyboard.fill" : "keyboard")
+									.foregroundStyle(keyboardCaptured ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+							}
+							.buttonStyle(.plain)
+							.disabled(state != .running)
+							.accessibilityLabel(keyboardCaptured ? "Return Keyboard to Mac" : "Send Keyboard to Virtual Machine")
+							.help(keyboardHelp)
 						}
 						.padding(.horizontal, 16)
 					}
