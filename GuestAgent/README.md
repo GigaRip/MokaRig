@@ -6,8 +6,11 @@ agent protocol over that port, so it does what `spice-vdagent` and `spice-vdagen
 
 It also tells the host the guest's host name. A macOS guest asks for its network address under a
 shortened name, so the host can't learn the real one any other way without a local network lookup,
-and that makes macOS prompt the user. MokaRig receives the name but doesn't show it yet: in testing,
-a macOS guest's name didn't resolve from the host.
+and that makes macOS prompt the user. MokaRig shows the name in a running VM's network details.
+
+A Mac announces its name only while it has something to share. Until a sharing service such as
+Remote Login is turned on in the guest, the name the agent reports is correct but doesn't resolve,
+from the host or from the guest itself.
 
 ## Design
 

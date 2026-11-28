@@ -14,6 +14,10 @@ import SwiftUI
 struct GuestNetworkButton: View {
 	let address: GuestAddress?
 	let guestOS: GuestOS
+	/// What the guest agent has reported, for a macOS guest.
+	var guestInfo: GuestInfo?
+	/// Whether a macOS guest has the port its agent reports on, which comes with clipboard sharing.
+	var canReportGuestInfo = false
 	var systemImage = "network"
 	/// Whether the button shows the IP address beside its icon, once the VM has one.
 	var showsAddress = false
@@ -35,7 +39,8 @@ struct GuestNetworkButton: View {
 		}
 		.help("Show Network Details")
 		.popover(isPresented: $isShowingDetails, arrowEdge: .bottom) {
-			GuestNetworkDetails(address: address, guestOS: guestOS)
+			GuestNetworkDetails(address: address, guestOS: guestOS, guestInfo: guestInfo,
+								canReportGuestInfo: canReportGuestInfo)
 		}
 	}
 }
@@ -43,21 +48,36 @@ struct GuestNetworkButton: View {
 private struct GuestNetworkDetails: View {
 	let address: GuestAddress?
 	let guestOS: GuestOS
-	/// The name to reach the guest by, for a Linux guest: the name it asked for its address under.
-	/// It's shown without checking that it resolves, because looking up a ".local" name makes macOS
-	/// ask the user to let MokaRig find devices on the local network, and a refusal is
-	/// indistinguishable from a guest that isn't announcing its name.
+	let guestInfo: GuestInfo?
+	let canReportGuestInfo: Bool
+
+	/// The name to reach the guest by. It's shown without checking that it resolves, because looking
+	/// up a ".local" name makes macOS ask the user to let MokaRig find devices on the local network,
+	/// and a refusal is indistinguishable from a guest that isn't announcing its name.
 	///
-	/// A macOS guest gets no host name. It asks for its address under a shortened name
-	/// ("BriansVlMachine"), and the real one its agent reports ("Brians-Virtual-Machine") didn't
-	/// resolve from the host when tested, so neither is offered as something to connect to.
+	/// A Linux guest's is the name it asked for its address under. A macOS guest asks under a
+	/// shortened name ("BriansVlMachine") that isn't the one it announces, so its agent reports the
+	/// real one.
 	private var hostName: String? {
-		guestOS == .linux ? address?.localHostName : nil
+		switch guestOS {
+		case .linux: address?.localHostName
+		case .macOS: guestInfo?.localHostName.map { "\($0).local" }
+		}
 	}
 
 	private var caption: String? {
-		hostName == nil ? nil
-			: "The host name works once the guest announces it, which on Linux needs avahi-daemon installed and running."
+		switch guestOS {
+		case .linux where hostName != nil:
+			"The host name works once the guest announces it, which on Linux needs avahi-daemon installed and running."
+		// A Mac announces its name only while it has something to share, and a new VM has every
+		// sharing service off.
+		case .macOS where hostName != nil:
+			"The host name works once a sharing service, such as Remote Login, is turned on in the guest."
+		case .macOS where canReportGuestInfo:
+			"The host name appears once the MokaRig Guest Agent is installed in the guest and someone is logged in to it."
+		default:
+			nil
+		}
 	}
 
 	var body: some View {

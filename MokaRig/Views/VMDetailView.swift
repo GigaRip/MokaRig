@@ -407,7 +407,10 @@ struct VMDetailView: View {
 					}
 					.buttonStyle(.borderless)
 					.help("Copy Address")
-					GuestNetworkButton(address: address, guestOS: listing.metadata.guestOS, systemImage: "info.circle")
+					GuestNetworkButton(address: address, guestOS: listing.metadata.guestOS,
+									   guestInfo: runner.liveInstance(for: listing.id)?.guestInfo,
+									   canReportGuestInfo: listing.metadata.shareClipboard,
+									   systemImage: "info.circle")
 						.buttonStyle(.borderless)
 				}
 			} else {

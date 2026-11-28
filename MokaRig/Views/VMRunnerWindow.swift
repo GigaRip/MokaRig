@@ -132,6 +132,8 @@ private struct VMRunnerContent: View {
 							}
 							if state == .running {
 								GuestNetworkButton(address: instance?.guestAddress, guestOS: listing.metadata.guestOS,
+												   guestInfo: instance?.guestInfo,
+												   canReportGuestInfo: listing.metadata.shareClipboard,
 												   showsAddress: true)
 									.buttonStyle(.plain)
 									.foregroundStyle(.secondary)
