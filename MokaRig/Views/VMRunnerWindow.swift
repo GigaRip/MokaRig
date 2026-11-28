@@ -158,10 +158,23 @@ private struct VMRunnerContent: View {
 				ToolbarItemGroup(placement: .primaryAction) {
 					switch state {
 					case .stopped, .failed:
-						Button {
-							runner.start(listing)
-						} label: {
-							Label(listing.isSuspended ? "Resume" : "Start", systemImage: "play.fill")
+						// A suspended VM resumes when started, and one still installing has no
+						// Recovery yet.
+						if listing.metadata.guestOS == .macOS && !listing.metadata.needsInstall && !listing.isSuspended {
+							Menu {
+								Button("Start in Recovery") { runner.start(listing, inRecovery: true) }
+							} label: {
+								Label("Start", systemImage: "play.fill")
+							} primaryAction: {
+								runner.start(listing)
+							}
+							.help("Start, or click the arrow to start in macOS Recovery")
+						} else {
+							Button {
+								runner.start(listing)
+							} label: {
+								Label(listing.isSuspended ? "Resume" : "Start", systemImage: "play.fill")
+							}
 						}
 					default:
 						// Suspend and graceful shutdown are only offered once the guest is fully up.

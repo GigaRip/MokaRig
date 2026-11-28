@@ -57,7 +57,9 @@ final class VMInstance {
 
 	/// Builds the configuration, creates the VM, and starts it — resuming from the saved state if the
 	/// VM is suspended.
-	func start() {
+	/// - Parameter inRecovery: Starts a macOS guest in macOS Recovery for this boot only. Ignored for
+	///   a Linux guest and for a suspended VM, which resumes instead.
+	func start(inRecovery: Bool = false) {
 		guard canStart else { return }
 		state = .starting
 		do {
@@ -94,6 +96,16 @@ final class VMInstance {
 
 			if let savedState {
 				resume(machine, from: savedState)
+				return
+			}
+
+			if inRecovery, metadata.guestOS == .macOS {
+				let options = VZMacOSVirtualMachineStartOptions()
+				options.startUpFromMacOSRecovery = true
+				machine.start(options: options) { [weak self] error in
+					guard let self else { return }
+					self.state = error.map { .failed($0.localizedDescription) } ?? .running
+				}
 				return
 			}
 

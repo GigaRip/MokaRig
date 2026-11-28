@@ -36,8 +36,9 @@ final class VMRunner {
 	}
 
 	/// Creates the instance if needed and starts the VM.
-	func start(_ listing: VMListing) {
-		makeInstance(for: listing).start()
+	/// - Parameter inRecovery: Starts a macOS guest in macOS Recovery for this boot only.
+	func start(_ listing: VMListing, inRecovery: Bool = false) {
+		makeInstance(for: listing).start(inRecovery: inRecovery)
 	}
 
 	/// Asks the guest to shut down gracefully, if it has a live instance.

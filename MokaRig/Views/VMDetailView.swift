@@ -239,16 +239,21 @@ struct VMDetailView: View {
 					}
 					.disabled(runState == .suspending)
 				} else {
-					Button {
-						if let running = library.cloneSiblings(of: listing).first(where: { runner.isActive($0.id) }) {
-							blockingSiblingName = running.name
-							isBlockedBySibling = true
-						} else {
-							runner.start(listing)
-							openWindow(id: MokaRigApp.runnerWindowID, value: listing.bundle.url)
+					if canStartInRecovery {
+						Menu {
+							Button("Start in Recovery") { start(inRecovery: true) }
+						} label: {
+							Label("Run", systemImage: "play.fill")
+						} primaryAction: {
+							start()
 						}
-					} label: {
-						Label(listing.isSuspended ? "Resume" : "Run", systemImage: "play.fill")
+						.help("Run, or click the arrow to start in macOS Recovery")
+					} else {
+						Button {
+							start()
+						} label: {
+							Label(listing.isSuspended ? "Resume" : "Run", systemImage: "play.fill")
+						}
 					}
 				}
 			}
@@ -391,6 +396,23 @@ struct VMDetailView: View {
 	}
 
 	/// The running VM's address on the Mac's virtual network, with a button to copy it.
+	/// Whether the VM can boot into macOS Recovery: a suspended one resumes when started, and one
+	/// still installing has no Recovery yet.
+	private var canStartInRecovery: Bool {
+		listing.metadata.guestOS == .macOS && !listing.metadata.needsInstall && !listing.isSuspended
+	}
+
+	/// Starts the VM and opens its window, unless a copy sharing its identity is already running.
+	private func start(inRecovery: Bool = false) {
+		if let running = library.cloneSiblings(of: listing).first(where: { runner.isActive($0.id) }) {
+			blockingSiblingName = running.name
+			isBlockedBySibling = true
+		} else {
+			runner.start(listing, inRecovery: inRecovery)
+			openWindow(id: MokaRigApp.runnerWindowID, value: listing.bundle.url)
+		}
+	}
+
 	private var addressRow: some View {
 		let address = runner.liveInstance(for: listing.id)?.guestAddress
 		return LabeledContent {
