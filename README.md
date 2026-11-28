@@ -61,7 +61,7 @@ few deliberate principles:
 ## Requirements
 
 - A Mac with **Apple silicon**.
-- **macOS 26.5.2 or later**.
+- **macOS 26 or later**.
 
 ## Installation
 
