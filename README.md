@@ -41,19 +41,26 @@ few deliberate principles:
 - **Grow the disk** of a Linux virtual machine when it runs out of room.
 - **Suspend** a running virtual machine and resume it later, right where it left off — even
   after quitting MokaRig or restarting your Mac.
+- **Copy and paste** between your Mac and a virtual machine. Linux guests need
+  `spice-vdagent`, which desktop distributions usually include. macOS guests use the
+  MokaRig Guest Agent, installed from a disk MokaRig attaches to the virtual machine.
+- See a running virtual machine's **IP address and host name**, each with a button to copy
+  it, ready for SSH or a browser.
+- Start a macOS virtual machine in **macOS Recovery** to repair its disk, reset a password,
+  or change security settings.
 - Run each virtual machine in its own window.
 - Automatic updates via [Sparkle](https://sparkle-project.org).
 
 ## Screenshots
 
 <p align="center">
-  <img src="https://pictures.mokarig.com/screenshot-app.png?v=2" alt="MokaRig virtual machine library">
+  <img src="https://pictures.mokarig.com/screenshot-app.png?v=3" alt="MokaRig virtual machine library">
   <br>
   <em>Every virtual machine in one place — Linux and macOS side by side.</em>
 </p>
 
 <p align="center">
-  <img src="https://pictures.mokarig.com/screenshot-vm.png" alt="MokaRig running a virtual machine">
+  <img src="https://pictures.mokarig.com/screenshot-vm.png?v=4" alt="MokaRig running a virtual machine">
   <br>
   <em>Run a full Linux desktop, right on your Mac.</em>
 </p>
