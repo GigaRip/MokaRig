@@ -105,6 +105,9 @@ struct VMDetailView: View {
 			}
 			Section("Status") {
 				detailRow("State", value: runStateDescription, systemImage: runStateSymbol)
+				if runState == .running {
+					addressRow
+				}
 				if listing.isSuspended && !isActive {
 					Button {
 						isConfirmingDiscardSavedState = true
@@ -384,6 +387,44 @@ struct VMDetailView: View {
 			Text(value)
 		} label: {
 			Label(title, systemImage: systemImage)
+		}
+	}
+
+	/// The running VM's address on the Mac's virtual network, with a button to copy it.
+	private var addressRow: some View {
+		let address = runner.liveInstance(for: listing.id)?.guestAddress
+		return LabeledContent {
+			if let address {
+				HStack(spacing: 8) {
+					Text(address.ipAddress)
+						.textSelection(.enabled)
+					Button {
+						NSPasteboard.general.clearContents()
+						NSPasteboard.general.setString(address.ipAddress, forType: .string)
+					} label: {
+						Label("Copy Address", systemImage: "doc.on.doc")
+							.labelStyle(.iconOnly)
+					}
+					.buttonStyle(.borderless)
+					.help("Copy Address")
+				}
+			} else {
+				Text("Waiting for address…")
+					.foregroundStyle(.secondary)
+			}
+		} label: {
+			Label {
+				VStack(alignment: .leading, spacing: 2) {
+					Text("Address")
+					if let hostName = address?.hostName {
+						Text("The guest calls itself “\(hostName)”.")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
+				}
+			} icon: {
+				Image(systemName: "network")
+			}
 		}
 	}
 

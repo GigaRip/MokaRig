@@ -33,6 +33,11 @@ final class VMInstance {
 	/// suspend fails, so this can't be carried by `state` the way a failed start is.
 	var suspendFailure: String?
 
+	/// The address macOS has leased to the running VM, or nil while it's stopped or hasn't asked for
+	/// one yet.
+	private(set) var guestAddress: GuestAddress?
+	private var addressTask: Task<Void, Never>?
+
 	private var delegate: Delegate?
 	/// What the running machine was configured with, recorded so a suspend can save it.
 	private var runningInfo: VMSavedState.Info?
@@ -67,6 +72,8 @@ final class VMInstance {
 				VMSavedState.Info(macAddress: $0.macAddress.string, metadata: metadata)
 			}
 
+			watchGuestAddress()
+
 			if let savedState {
 				resume(machine, from: savedState)
 				return
@@ -99,6 +106,32 @@ final class VMInstance {
 			try? listing.bundle.discardSavedState()
 			state = .running
 			onSavedStateChange()
+		}
+	}
+
+	/// Keeps `guestAddress` current for as long as the VM started by this call to `start()` is up.
+	///
+	/// The leases file is polled because the guest asks for its address some seconds after it boots,
+	/// and nothing announces that it has.
+	private func watchGuestAddress() {
+		addressTask?.cancel()
+		guestAddress = nil
+		guard let macAddress = runningInfo?.macAddress else { return }
+		addressTask = Task { [weak self] in
+			while !Task.isCancelled {
+				guard let self else { return }
+				switch self.state {
+				case .stopped, .failed:
+					self.guestAddress = nil
+					return
+				case .running:
+					let address = GuestAddress.lookUp(macAddress: macAddress)
+					if address != self.guestAddress { self.guestAddress = address }
+				default:
+					break
+				}
+				try? await Task.sleep(for: .seconds(self.guestAddress == nil ? 2 : 10))
+			}
 		}
 	}
 
