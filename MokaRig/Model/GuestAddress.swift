@@ -51,6 +51,14 @@ nonisolated struct GuestAddress: Equatable, Sendable {
 		return best?.address
 	}
 
+	/// The name the guest would answer to on the local network if it announces itself over mDNS, or
+	/// nil if it gave no host name.
+	var localHostName: String? {
+		// A guest may give a fully qualified name; only its first label is announced under ".local".
+		guard let label = hostName?.split(separator: ".").first, !label.isEmpty else { return nil }
+		return "\(label).local"
+	}
+
 	/// A MAC address as six numbers. The leases file drops leading zeros ("2:a:..." for "02:0a:..."),
 	/// so addresses are compared by value rather than as text.
 	private static func octets(of macAddress: String) -> [UInt8]? {

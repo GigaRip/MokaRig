@@ -44,7 +44,7 @@ enum VMError: LocalizedError {
 		case .suspendFailed(let reason):
 			return "The virtual machine couldn't be suspended, so it's still running: \(reason)"
 		case .resumeFailed(let reason):
-			return "The virtual machine couldn't resume from its saved state: \(reason)\n\nA shared folder or the installer media it was using may be missing. To start it normally instead, discard the saved state."
+			return "The virtual machine couldn't resume from its saved state: \(reason)\n\nA shared folder or the installer media it was using may be missing, or the state may have been saved by a different version of MokaRig. To start it normally instead, discard the saved state."
 		case .diskResizeFailed(let reason):
 			return "The disk couldn't be resized: \(reason)"
 		}

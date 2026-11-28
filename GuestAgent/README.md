@@ -4,6 +4,11 @@ Runs inside a macOS guest and shares its clipboard with the host. It is the gues
 Share Clipboard setting, which attaches a SPICE agent port to the VM. The agent speaks the SPICE
 agent protocol over that port, so it does what `spice-vdagent` and `spice-vdagentd` do on Linux.
 
+It also tells the host the guest's host name. A macOS guest asks for its network address under a
+shortened name, so the host can't learn the real one any other way without a local network lookup,
+and that makes macOS prompt the user. MokaRig receives the name but doesn't show it yet: in testing,
+a macOS guest's name didn't resolve from the host.
+
 ## Design
 
 - **One process, no root daemon.** Serial device nodes are world-accessible on macOS, so a per-user
@@ -15,6 +20,10 @@ agent protocol over that port, so it does what `spice-vdagent` and `spice-vdagen
 - **Host contents are fetched on copy.** The agent requests the data as soon as the host offers it,
 	so everything copied on the host enters the guest even if it's never pasted. A lazy pasteboard
 	provider would avoid that, but it runs on the main thread and would have to block it on the port.
+- **The host name travels on a port of its own.** Virtualization owns the host end of the SPICE port,
+	so MokaRig never sees what crosses it. MokaRig adds a second port, `mokarig.guest-info`,
+	and the agent writes one line of JSON to it every ten seconds. Each report opens the port, writes,
+	and closes it, so nothing is left open to go stale across a suspend and resume.
 - **Private items stay in the guest.** Pasteboard items marked with the nspasteboard.org concealed or
 	transient types are never offered.
 
@@ -64,7 +73,7 @@ The agent starts immediately. macOS may report a new background item, and it may
 the first time the host pastes guest contents.
 
 Once the agent is installed, turn off Attach Guest Tools in the VM's configuration to remove the disk.
-Every VM attaches the same read-only image, so running VMs can't affect each other through it.
+Each VM attaches its own read-only copy of the image, so running VMs can't affect each other through it.
 
 ## Troubleshooting
 
@@ -76,6 +85,11 @@ log stream --level info --predicate 'subsystem == "com.gigarip.mokarig.guest-age
 
 "Can't open /dev/tty.com.redhat.spice.0" means the port isn't there, so check that Share Clipboard is
 on and the VM has restarted since it was turned on. The agent retries every five seconds.
+
+The agent's reports reach MokaRig only while someone is logged in to the guest, because the agent
+runs per user. MokaRig writes each changed report to the host's log, under the subsystem
+`com.gigarip.mokarig` and the category `guest-info`. "/dev/tty.mokarig.guest-info" is absent in a
+guest resumed from a state saved by MokaRig 0.3.2 or earlier, until the guest is next restarted.
 
 ## Uninstall
 
@@ -99,6 +113,13 @@ sudo pkgutil --forget com.gigarip.mokarig.guest-agent
 
 ## Known limits
 
-- **Suspend and resume.** Virtualization.framework reportedly doesn't restore the port's open state
-	when a saved VM resumes. MokaRig doesn't save VM state today. A future suspend feature needs the
-	agent to reopen the port on resume.
+- **Suspend and resume.** Clipboard sharing can stop when a suspended VM resumes, and comes back
+	when the guest restarts. Virtualization.framework doesn't restore the SPICE port's open state, so
+	the host drops what the guest writes (utmapp/UTM#7717). UTM's agent, a root daemon, reopens the
+	port when the virtual clock (`AppleVirtualPlatformRTC`) sends its restore message. This agent
+	watches for the same message, but as a per-user agent it has never received one: its reports
+	show `clockMessageCount` still at 0 after a resume. The clipboard nonetheless survived four
+	resumes in a row with the watcher in place, after failing three times without it, and that is
+	unexplained. Restarting the agent after the clipboard has stopped doesn't revive it. From the
+	host, detaching and reattaching the port's attachment doesn't either, and giving the port a new
+	`VZSpiceAgentPortAttachment` crashes inside the framework (macOS 27.2).

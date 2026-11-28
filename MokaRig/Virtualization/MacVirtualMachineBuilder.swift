@@ -13,18 +13,26 @@ import Virtualization
 /// Builds a `VZVirtualMachineConfiguration` for a macOS guest from a VM bundle.
 enum MacVirtualMachineBuilder {
 	/// Builds a configuration for a macOS VM whose platform data already exists in the bundle.
-	/// - Parameter macAddress: The network device's MAC address, to match the one a saved state was
-	///   taken with. Nil lets Virtualization pick a random one.
-	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata,
-								  macAddress: VZMACAddress? = nil) throws -> VZVirtualMachineConfiguration {
+	/// - Parameters:
+	///   - macAddress: The network device's MAC address, to match the one a saved state was taken
+	///     with. Nil lets Virtualization pick a random one.
+	///   - resuming: Whether the machine is about to be restored from a saved state, which needs
+	///     the guest tools disk it was suspended with rather than the app's current one.
+	///   - guestInfoChannel: Receives the guest agent's reports. Nil leaves out the port they
+	///     arrive on.
+	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata, macAddress: VZMACAddress? = nil,
+								  resuming: Bool = false,
+								  guestInfoChannel: GuestInfoChannel? = nil) throws -> VZVirtualMachineConfiguration {
 		let platform = try makePlatform(bundle: bundle)
-		return try makeConfiguration(bundle: bundle, metadata: metadata, platform: platform, macAddress: macAddress)
+		return try makeConfiguration(bundle: bundle, metadata: metadata, platform: platform,
+									 macAddress: macAddress, resuming: resuming, guestInfoChannel: guestInfoChannel)
 	}
 
 	/// Builds a configuration using an explicit platform (used during first-time installation).
 	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata,
-								  platform: VZMacPlatformConfiguration,
-								  macAddress: VZMACAddress? = nil) throws -> VZVirtualMachineConfiguration {
+								  platform: VZMacPlatformConfiguration, macAddress: VZMACAddress? = nil,
+								  resuming: Bool = false,
+								  guestInfoChannel: GuestInfoChannel? = nil) throws -> VZVirtualMachineConfiguration {
 		let configuration = VZVirtualMachineConfiguration()
 		configuration.platform = platform
 		configuration.bootLoader = VZMacOSBootLoader()
@@ -74,8 +82,12 @@ enum MacVirtualMachineBuilder {
 		// third-party SPICE agent, and earlier guests fail on a VirtIO driver bug. Left off during
 		// installation, when no agent can be running yet.
 		if metadata.shareClipboard && !metadata.needsInstall {
-			configuration.consoleDevices = [VZVirtioConsoleDeviceConfiguration.spiceAgent()]
-			if metadata.attachGuestTools, let guestTools = makeGuestToolsDisk() {
+			let console = VZVirtioConsoleDeviceConfiguration.spiceAgent()
+			if let guestInfoChannel {
+				console.ports[1] = guestInfoChannel.makePort()
+			}
+			configuration.consoleDevices = [console]
+			if metadata.attachGuestTools, let guestTools = makeGuestToolsDisk(bundle: bundle, resuming: resuming) {
 				configuration.storageDevices.append(guestTools)
 			}
 		}
@@ -95,10 +107,26 @@ enum MacVirtualMachineBuilder {
 	}
 
 	/// The disk holding the guest agent installer, or nil if it can't be attached, which shouldn't stop
-	/// the VM from booting. Every VM shares this one file, which Virtualization allows when read-only.
-	private static func makeGuestToolsDisk() -> VZVirtioBlockDeviceConfiguration? {
-		guard let url = Bundle.main.url(forResource: "GuestTools", withExtension: "img"),
-			  let attachment = try? VZDiskImageStorageDeviceAttachment(url: url, readOnly: true) else {
+	/// the VM from booting.
+	///
+	/// The machine gets its own copy of the app's image, refreshed on each normal boot and kept
+	/// across a suspend. A saved state restores only if every disk is the size it was when the state
+	/// was saved, and the app's image changes size from one version of MokaRig to the next.
+	private static func makeGuestToolsDisk(bundle: VMBundle, resuming: Bool) -> VZVirtioBlockDeviceConfiguration? {
+		guard let appImageURL = Bundle.main.url(forResource: "GuestTools", withExtension: "img") else { return nil }
+		let fileManager = FileManager.default
+		let copyURL = bundle.guestToolsURL
+		var imageURL = copyURL
+		if !resuming || !fileManager.fileExists(atPath: copyURL.path) {
+			do {
+				try? fileManager.removeItem(at: copyURL)
+				try fileManager.copyItem(at: appImageURL, to: copyURL)
+			} catch {
+				// Every VM can share the app's image, which Virtualization allows when read-only.
+				imageURL = appImageURL
+			}
+		}
+		guard let attachment = try? VZDiskImageStorageDeviceAttachment(url: imageURL, readOnly: true) else {
 			return nil
 		}
 		return VZVirtioBlockDeviceConfiguration(attachment: attachment)

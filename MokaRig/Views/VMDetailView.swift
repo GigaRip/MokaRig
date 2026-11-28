@@ -407,24 +407,15 @@ struct VMDetailView: View {
 					}
 					.buttonStyle(.borderless)
 					.help("Copy Address")
+					GuestNetworkButton(address: address, guestOS: listing.metadata.guestOS, systemImage: "info.circle")
+						.buttonStyle(.borderless)
 				}
 			} else {
 				Text("Waiting for address…")
 					.foregroundStyle(.secondary)
 			}
 		} label: {
-			Label {
-				VStack(alignment: .leading, spacing: 2) {
-					Text("Address")
-					if let hostName = address?.hostName {
-						Text("The guest calls itself “\(hostName)”.")
-							.font(.caption)
-							.foregroundStyle(.secondary)
-					}
-				}
-			} icon: {
-				Image(systemName: "network")
-			}
+			Label("Address", systemImage: "network")
 		}
 	}
 

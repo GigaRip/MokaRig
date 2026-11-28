@@ -50,6 +50,7 @@ private struct VMRunnerContent: View {
 	@State private var contentWidth: CGFloat = 0
 	@State private var isConfirmingForceStop = false
 	@State private var isConfirmingClose = false
+	@State private var isConfirmingDiscardSavedState = false
 	@State private var closeConfirmed = false
 	/// Whether the guest currently holds keyboard focus (clicked into) versus the host (title bar).
 	@State private var keyboardCaptured = false
@@ -129,6 +130,12 @@ private struct VMRunnerContent: View {
 							if listing.metadata.dynamicResolution {
 								specChip("Fit to Window", systemImage: "arrow.up.left.and.arrow.down.right")
 							}
+							if state == .running {
+								GuestNetworkButton(address: instance?.guestAddress, guestOS: listing.metadata.guestOS,
+												   showsAddress: true)
+									.buttonStyle(.plain)
+									.foregroundStyle(.secondary)
+							}
 							Image(systemName: keyboardCaptured ? "keyboard.fill" : "keyboard")
 								.foregroundStyle(keyboardCaptured ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
 								.help(keyboardHelp)
@@ -204,6 +211,15 @@ private struct VMRunnerContent: View {
 				}
 			} message: {
 				Text("Unsaved work in the guest may be lost — this is like pulling the plug.")
+			}
+			.confirmationDialog("Discard the saved state of “\(listing.name)”?",
+								isPresented: $isConfirmingDiscardSavedState, titleVisibility: .visible) {
+				Button("Discard and Restart", role: .destructive) {
+					guard (try? library.discardSavedState(listing)) != nil else { return }
+					runner.start(listing)
+				}
+			} message: {
+				Text("The virtual machine will restart with a normal boot instead of resuming. Unsaved work in the guest is lost — this is like pulling the plug at the moment it was suspended.")
 			}
 			.confirmationDialog("“\(listing.name)” is still running.",
 								isPresented: $isConfirmingClose, titleVisibility: .visible) {
@@ -295,11 +311,20 @@ private struct VMRunnerContent: View {
 				.padding()
 				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
 		case .failed(let message):
-			ContentUnavailableView(
-				"Virtual Machine Stopped",
-				systemImage: "exclamationmark.triangle",
-				description: Text(message))
-				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+			ContentUnavailableView {
+				Label("Virtual Machine Stopped", systemImage: "exclamationmark.triangle")
+			} description: {
+				Text(message)
+			} actions: {
+				// Still suspended after failing, so the failure was a resume: without this the only
+				// thing the toolbar offers is to try the same resume again.
+				if listing.isSuspended {
+					Button("Discard Saved State and Restart…") {
+						isConfirmingDiscardSavedState = true
+					}
+				}
+			}
+			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 		default:
 			EmptyView()
 		}

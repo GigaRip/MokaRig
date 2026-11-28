@@ -22,6 +22,9 @@ struct VMSavedState: Sendable {
 		/// configuration, and a saved state doesn't restore under a different one.
 		var macAddress: String
 		var metadata: VMMetadata
+		/// Whether a macOS machine had the port the guest agent reports on. Nil in a state saved
+		/// before MokaRig had that port, which restores only into a machine without it.
+		var guestInfoPort: Bool?
 	}
 
 	/// The file holding the machine's memory and device state.
@@ -33,6 +36,8 @@ struct VMSavedState: Sendable {
 extension VMBundle {
 	var savedStateURL: URL { url.appendingPathComponent("SavedState") }
 	var savedStateInfoURL: URL { url.appendingPathComponent("SavedState.json") }
+	/// The machine's own copy of the guest tools disk. Hidden, so snapshots leave it out.
+	var guestToolsURL: URL { url.appendingPathComponent(".GuestTools.img") }
 
 	/// Whether the machine is suspended: stopped, with its running state saved to resume from.
 	var hasSavedState: Bool {

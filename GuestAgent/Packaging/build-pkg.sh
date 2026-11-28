@@ -39,7 +39,14 @@ fi
 
 # Quarantine on the payload would otherwise be recorded in the package and installed in the guest.
 xattr -cr "$PAYLOAD"
+# By default the installer silently skips an app bundle when the guest already has a newer version,
+# which would leave the old agent running after installing the one that matches this MokaRig.
+COMPONENTS="$OUTPUT_DIR/components.plist"
+pkgbuild --analyze --root "$PAYLOAD" "$COMPONENTS" >/dev/null
+/usr/libexec/PlistBuddy -c "Set :0:BundleIsVersionChecked false" "$COMPONENTS"
+
 pkgbuild --root "$PAYLOAD" \
+	--component-plist "$COMPONENTS" \
 	--identifier "$IDENTIFIER" \
 	--version "$VERSION" \
 	--install-location / \

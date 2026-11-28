@@ -38,6 +38,11 @@ final class VMInstance {
 	private(set) var guestAddress: GuestAddress?
 	private var addressTask: Task<Void, Never>?
 
+	/// What the guest agent in the running VM last reported, or nil if it hasn't reported: the VM is
+	/// stopped, has no agent, or nobody is logged in to it yet.
+	private(set) var guestInfo: GuestInfo?
+	private var guestInfoChannel: GuestInfoChannel?
+
 	private var delegate: Delegate?
 	/// What the running machine was configured with, recorded so a suspend can save it.
 	private var runningInfo: VMSavedState.Info?
@@ -62,14 +67,27 @@ final class VMInstance {
 			}
 			let metadata = savedState?.info?.metadata ?? listing.metadata
 			let macAddress = savedState?.info.flatMap { VZMACAddress(string: $0.macAddress) }
-			let configuration = try makeConfiguration(metadata: metadata, macAddress: macAddress)
+			let hasGuestInfoPort = metadata.guestOS == .macOS
+				&& (savedState?.info.map { $0.guestInfoPort ?? false } ?? true)
+			let guestInfoChannel = hasGuestInfoPort ? GuestInfoChannel() : nil
+			let configuration = try makeConfiguration(metadata: metadata, macAddress: macAddress,
+													  resuming: savedState != nil,
+													  guestInfoChannel: guestInfoChannel)
 			let machine = VZVirtualMachine(configuration: configuration)
 			let delegate = Delegate(owner: self)
 			machine.delegate = delegate
 			self.delegate = delegate
 			self.virtualMachine = machine
 			runningInfo = (configuration.networkDevices.first as? VZVirtioNetworkDeviceConfiguration).map {
-				VMSavedState.Info(macAddress: $0.macAddress.string, metadata: metadata)
+				VMSavedState.Info(macAddress: $0.macAddress.string, metadata: metadata,
+								  guestInfoPort: hasGuestInfoPort)
+			}
+
+			self.guestInfoChannel?.stop()
+			self.guestInfoChannel = guestInfoChannel
+			guestInfo = nil
+			guestInfoChannel?.start { [weak self] info in
+				if self?.guestInfo != info { self?.guestInfo = info }
 			}
 
 			watchGuestAddress()
@@ -123,6 +141,7 @@ final class VMInstance {
 				switch self.state {
 				case .stopped, .failed:
 					self.guestAddress = nil
+					self.guestInfo = nil
 					return
 				case .running:
 					let address = GuestAddress.lookUp(macAddress: macAddress)
@@ -221,14 +240,16 @@ final class VMInstance {
 		}
 	}
 
-	private func makeConfiguration(metadata: VMMetadata, macAddress: VZMACAddress?) throws -> VZVirtualMachineConfiguration {
+	private func makeConfiguration(metadata: VMMetadata, macAddress: VZMACAddress?, resuming: Bool,
+								   guestInfoChannel: GuestInfoChannel?) throws -> VZVirtualMachineConfiguration {
 		switch metadata.guestOS {
 		case .linux:
 			return try LinuxVirtualMachineBuilder.makeConfiguration(bundle: listing.bundle, metadata: metadata,
 																	macAddress: macAddress)
 		case .macOS:
 			return try MacVirtualMachineBuilder.makeConfiguration(bundle: listing.bundle, metadata: metadata,
-																  macAddress: macAddress)
+																  macAddress: macAddress, resuming: resuming,
+																  guestInfoChannel: guestInfoChannel)
 		}
 	}
 
