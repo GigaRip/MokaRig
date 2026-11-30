@@ -26,7 +26,14 @@ enum VMRunState: Equatable {
 @Observable
 final class VMInstance {
 	let listing: VMListing
-	private(set) var state: VMRunState = .stopped
+	private(set) var state: VMRunState = .stopped {
+		didSet {
+			switch state {
+			case .stopped, .failed: portForwarder.stop()
+			default: break
+			}
+		}
+	}
 	private(set) var virtualMachine: VZVirtualMachine?
 
 	/// Why the last suspend failed, for the runner window to report. The VM keeps running when a
@@ -42,6 +49,9 @@ final class VMInstance {
 	/// stopped, has no agent, or nobody is logged in to it yet.
 	private(set) var guestInfo: GuestInfo?
 	private var guestInfoChannel: GuestInfoChannel?
+
+	/// Forwards the Mac's ports to the guest while the VM is up.
+	let portForwarder = PortForwarder()
 
 	private var delegate: Delegate?
 	/// What the running machine was configured with, recorded so a suspend can save it.
@@ -93,6 +103,9 @@ final class VMInstance {
 			}
 
 			watchGuestAddress()
+			portForwarder.start(listing.metadata.portForwards) { [weak self] in
+				self?.guestAddress?.ipAddress
+			}
 
 			if let savedState {
 				resume(machine, from: savedState)

@@ -136,6 +136,8 @@ private struct VMRunnerContent: View {
 								GuestNetworkButton(address: instance?.guestAddress, guestOS: listing.metadata.guestOS,
 												   guestInfo: instance?.guestInfo,
 												   canReportGuestInfo: listing.metadata.shareClipboard,
+											   portForwards: listing.metadata.portForwards,
+											   portForwardStatuses: instance?.portForwarder.statuses ?? [:],
 												   showsAddress: true)
 									.buttonStyle(.plain)
 									.foregroundStyle(.secondary)

@@ -31,6 +31,8 @@ struct ConfigureVMSheet: View {
 	@State private var shareClipboard: Bool
 	@State private var attachGuestTools: Bool
 	@State private var sharedFolders: [SharedFolder]
+	@State private var portForwards: [PortForward]
+	@State private var portForwardPurpose: PortForwardSheet.Purpose?
 	@State private var isChoosingSharedFolder = false
 	@State private var errorMessage: String?
 
@@ -57,6 +59,7 @@ struct ConfigureVMSheet: View {
 		_shareClipboard = State(initialValue: metadata.shareClipboard)
 		_attachGuestTools = State(initialValue: metadata.attachGuestTools)
 		_sharedFolders = State(initialValue: metadata.sharedFolders)
+		_portForwards = State(initialValue: metadata.portForwards)
 	}
 
 	/// Processor counts offered, always including the VM's current value.
@@ -271,6 +274,43 @@ struct ConfigureVMSheet: View {
 							.frame(maxWidth: .infinity, alignment: .leading)
 					}
 
+					Section {
+						ForEach(portForwards) { forward in
+							LabeledContent {
+								HStack(spacing: 12) {
+									Text("Guest port \(String(forward.guestPort))")
+										.foregroundStyle(.secondary)
+									Button("Edit…") {
+										portForwardPurpose = .edit(forward)
+									}
+									.buttonStyle(.bordered)
+									Button(role: .destructive) {
+										portForwards.removeAll { $0.id == forward.id }
+									} label: {
+										Label("Stop Forwarding", systemImage: "minus.circle")
+											.labelStyle(.iconOnly)
+									}
+									.buttonStyle(.borderless)
+									.help("Stop Forwarding")
+								}
+							} label: {
+								Label(forward.hostAddress, systemImage: "arrow.left.arrow.right")
+							}
+						}
+						Button {
+							portForwardPurpose = .add
+						} label: {
+							Label("Add Port…", systemImage: "plus")
+						}
+					} header: {
+						Text("Port Forwarding")
+					} footer: {
+						Text("While the virtual machine runs, connections to localhost on the Mac's port go to the guest's port. Only this Mac can connect. The service in the guest must accept connections from the network, not just from the guest itself.")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+							.frame(maxWidth: .infinity, alignment: .leading)
+					}
+
 					if let errorMessage {
 						Section {
 							Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -291,6 +331,15 @@ struct ConfigureVMSheet: View {
 		}
 		.frame(minWidth: 460)
 		.presentationSizing(.fitted)
+		.sheet(item: $portForwardPurpose) { purpose in
+			PortForwardSheet(purpose: purpose, forwards: portForwards) { forward in
+				if let index = portForwards.firstIndex(where: { $0.id == forward.id }) {
+					portForwards[index] = forward
+				} else {
+					portForwards.append(forward)
+				}
+			}
+		}
 		.fileImporter(isPresented: $isChoosingSharedFolder, allowedContentTypes: [.folder],
 					  allowsMultipleSelection: true) { result in
 			guard case .success(let urls) = result else { return }
@@ -347,6 +396,10 @@ struct ConfigureVMSheet: View {
 	// MARK: - Actions
 
 	private func save() {
+		if let problem = PortForward.problem(in: portForwards) {
+			errorMessage = problem
+			return
+		}
 		var metadata = listing.metadata
 		metadata.cpuCount = cpuCount
 		metadata.memorySizeInBytes = UInt64(memoryGB) * 1_073_741_824
@@ -358,6 +411,7 @@ struct ConfigureVMSheet: View {
 		metadata.shareClipboard = shareClipboard
 		metadata.attachGuestTools = attachGuestTools
 		metadata.sharedFolders = sharedFolders
+		metadata.portForwards = portForwards
 		do {
 			// Rename first: it's the only step that can fail on a name collision, and doing it before
 			// writing config leaves nothing to unwind if it throws. A no-op rename returns `listing`.

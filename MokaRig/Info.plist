@@ -10,6 +10,8 @@
 	<string>Copyright © 2026 GigaRip LLC.
 
 Licensed under MIT or Apache-2.0.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MokaRig connects to your virtual machines to forward ports to them.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>

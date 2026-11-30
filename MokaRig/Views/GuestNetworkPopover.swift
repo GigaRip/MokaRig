@@ -18,6 +18,8 @@ struct GuestNetworkButton: View {
 	var guestInfo: GuestInfo?
 	/// Whether a macOS guest has the port its agent reports on, which comes with clipboard sharing.
 	var canReportGuestInfo = false
+	var portForwards: [PortForward] = []
+	var portForwardStatuses: [PortForward.ID: PortForwarder.Status] = [:]
 	var systemImage = "network"
 	/// Whether the button shows the IP address beside its icon, once the VM has one.
 	var showsAddress = false
@@ -40,7 +42,8 @@ struct GuestNetworkButton: View {
 		.help("Show Network Details")
 		.popover(isPresented: $isShowingDetails, arrowEdge: .bottom) {
 			GuestNetworkDetails(address: address, guestOS: guestOS, guestInfo: guestInfo,
-								canReportGuestInfo: canReportGuestInfo)
+								canReportGuestInfo: canReportGuestInfo, portForwards: portForwards,
+								portForwardStatuses: portForwardStatuses)
 		}
 	}
 }
@@ -50,6 +53,8 @@ private struct GuestNetworkDetails: View {
 	let guestOS: GuestOS
 	let guestInfo: GuestInfo?
 	let canReportGuestInfo: Bool
+	let portForwards: [PortForward]
+	let portForwardStatuses: [PortForward.ID: PortForwarder.Status]
 
 	/// The name to reach the guest by. It's shown without checking that it resolves, because looking
 	/// up a ".local" name makes macOS ask the user to let MokaRig find devices on the local network,
@@ -113,6 +118,28 @@ private struct GuestNetworkDetails: View {
 			} else {
 				Text("Waiting for the virtual machine to get an address…")
 					.foregroundStyle(.secondary)
+			}
+			if !portForwards.isEmpty {
+				Divider()
+				Text("Forwarded Ports")
+					.font(.headline)
+				Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+					ForEach(portForwards) { forward in
+						GridRow {
+							Text(forward.hostAddress)
+								.textSelection(.enabled)
+							Text("Guest port \(String(forward.guestPort))")
+								.foregroundStyle(.secondary)
+							CopyButton(value: forward.hostAddress, title: "Copy Address")
+						}
+						if case .failed(let reason) = portForwardStatuses[forward.id] {
+							Label(reason, systemImage: "exclamationmark.triangle")
+								.font(.caption)
+								.foregroundStyle(.red)
+								.fixedSize(horizontal: false, vertical: true)
+						}
+					}
+				}
 			}
 		}
 		.padding(16)

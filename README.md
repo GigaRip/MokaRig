@@ -46,6 +46,8 @@ few deliberate principles:
   MokaRig Guest Agent, installed from a disk MokaRig attaches to the virtual machine.
 - See a running virtual machine's **IP address and host name**, each with a button to copy
   it, ready for SSH or a browser.
+- **Forward ports** on your Mac to a virtual machine, so a service in the guest is always
+  at the same `localhost` address.
 - Start a macOS virtual machine in **macOS Recovery** to repair its disk, reset a password,
   or change security settings.
 - Run each virtual machine in its own window.

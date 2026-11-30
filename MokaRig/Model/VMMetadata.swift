@@ -50,6 +50,9 @@ struct VMMetadata: Codable, Equatable, Sendable {
 	/// Linux guest mounts them by hand.
 	var sharedFolders: [SharedFolder]
 
+	/// Ports on the Mac forwarded to ports in the guest while the VM runs.
+	var portForwards: [PortForward] = []
+
 	/// A lineage ID identifying VMs that are byte-for-byte copies of one another. Every VM gets a
 	/// unique one at creation; a copy — whether made through Duplicate or by copying the bundle in
 	/// Finder (which inherits this value) — shares it. VMs that share an ID also share a guest identity
@@ -126,7 +129,7 @@ extension VMMetadata {
 	private enum CodingKeys: String, CodingKey {
 		case guestOS, cpuCount, memorySizeInBytes, displayWidthInPixels, displayHeightInPixels
 		case pixelsPerInch, needsInstall, installerMediaPath, dynamicResolution, attachMouse
-		case shareClipboard, attachGuestTools, sharedFolders, cloneGroup
+		case shareClipboard, attachGuestTools, sharedFolders, portForwards, cloneGroup
 	}
 
 	/// Custom decoding so a `Config.json` written before `attachMouse` or `shareClipboard` existed still
@@ -149,6 +152,7 @@ extension VMMetadata {
 		// to get the agent, and the disk has no effect on a VM that isn't.
 		attachGuestTools = try container.decodeIfPresent(Bool.self, forKey: .attachGuestTools) ?? true
 		sharedFolders = try container.decodeIfPresent([SharedFolder].self, forKey: .sharedFolders) ?? []
+		portForwards = try container.decodeIfPresent([PortForward].self, forKey: .portForwards) ?? []
 		cloneGroup = try container.decode(UUID.self, forKey: .cloneGroup)
 	}
 }

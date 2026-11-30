@@ -103,6 +103,31 @@ struct VMDetailView: View {
 						.frame(maxWidth: .infinity, alignment: .leading)
 				}
 			}
+			if !metadata.portForwards.isEmpty {
+				Section("Port Forwarding") {
+					let statuses = runner.liveInstance(for: listing.id)?.portForwarder.statuses ?? [:]
+					ForEach(metadata.portForwards) { forward in
+						LabeledContent {
+							Text("Guest port \(String(forward.guestPort))")
+								.foregroundStyle(.secondary)
+						} label: {
+							Label {
+								VStack(alignment: .leading, spacing: 2) {
+									Text(forward.hostAddress)
+										.textSelection(.enabled)
+									if case .failed(let reason) = statuses[forward.id] {
+										Text(reason)
+											.font(.caption)
+											.foregroundStyle(.red)
+									}
+								}
+							} icon: {
+								Image(systemName: "arrow.left.arrow.right")
+							}
+						}
+					}
+				}
+			}
 			Section("Status") {
 				detailRow("State", value: runStateDescription, systemImage: runStateSymbol)
 				if runState == .running {
@@ -432,6 +457,8 @@ struct VMDetailView: View {
 					GuestNetworkButton(address: address, guestOS: listing.metadata.guestOS,
 									   guestInfo: runner.liveInstance(for: listing.id)?.guestInfo,
 									   canReportGuestInfo: listing.metadata.shareClipboard,
+								   portForwards: listing.metadata.portForwards,
+								   portForwardStatuses: runner.liveInstance(for: listing.id)?.portForwarder.statuses ?? [:],
 									   systemImage: "info.circle")
 						.buttonStyle(.borderless)
 				}
