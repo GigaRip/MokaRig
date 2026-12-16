@@ -68,6 +68,7 @@ struct NewVMSheet: View {
 	@State private var retina = true
 	@State private var attachMouse = false
 	@State private var shareClipboard = true
+	@State private var bridgedInterface: BridgedInterface?
 	@State private var mediaURL: URL?
 	@State private var isImportingMedia = false
 
@@ -192,6 +193,11 @@ struct NewVMSheet: View {
 							}
 							.disabled(isBusy)
 						}
+					}
+
+					Section {
+						NetworkPicker(selection: $bridgedInterface)
+							.disabled(isBusy)
 					}
 
 					Section(mediaSectionTitle) {
@@ -344,6 +350,7 @@ struct NewVMSheet: View {
 										  displayHeight: resolution.heightInPixels,
 										  displayPixelsPerInch: displayPixelsPerInch,
 										  dynamicResolution: dynamicResolution,
+										  bridgedInterface: bridgedInterface,
 										  installerISO: mediaURL)
 				selection = created.id
 				dismiss()
@@ -360,6 +367,7 @@ struct NewVMSheet: View {
 										dynamicResolution: dynamicResolution,
 										attachMouse: attachMouse,
 										shareClipboard: shareClipboard,
+										bridgedInterface: bridgedInterface,
 										ipswURL: mediaURL, into: library)
 				switch installer.phase {
 				case .finished:

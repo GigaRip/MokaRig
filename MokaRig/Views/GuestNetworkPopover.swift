@@ -18,6 +18,8 @@ struct GuestNetworkButton: View {
 	var guestInfo: GuestInfo?
 	/// Whether a macOS guest has the port its agent reports on, which comes with clipboard sharing.
 	var canReportGuestInfo = false
+	/// The Mac's interface the VM is bridged to, or nil on the shared network.
+	var bridgedInterface: BridgedInterface?
 	var portForwards: [PortForward] = []
 	var portForwardStatuses: [PortForward.ID: PortForwarder.Status] = [:]
 	var systemImage = "network"
@@ -42,8 +44,8 @@ struct GuestNetworkButton: View {
 		.help("Show Network Details")
 		.popover(isPresented: $isShowingDetails, arrowEdge: .bottom) {
 			GuestNetworkDetails(address: address, guestOS: guestOS, guestInfo: guestInfo,
-								canReportGuestInfo: canReportGuestInfo, portForwards: portForwards,
-								portForwardStatuses: portForwardStatuses)
+								canReportGuestInfo: canReportGuestInfo, bridgedInterface: bridgedInterface,
+								portForwards: portForwards, portForwardStatuses: portForwardStatuses)
 		}
 	}
 }
@@ -53,6 +55,7 @@ private struct GuestNetworkDetails: View {
 	let guestOS: GuestOS
 	let guestInfo: GuestInfo?
 	let canReportGuestInfo: Bool
+	let bridgedInterface: BridgedInterface?
 	let portForwards: [PortForward]
 	let portForwardStatuses: [PortForward.ID: PortForwarder.Status]
 
@@ -85,10 +88,27 @@ private struct GuestNetworkDetails: View {
 		}
 	}
 
+	/// Why a bridged VM's address isn't shown. The address comes from the bridged network's DHCP
+	/// server, so the Mac learns it only from the guest agent.
+	private var unknownBridgedAddressCaption: String {
+		switch guestOS {
+		case .macOS where canReportGuestInfo:
+			"The IP address appears once the MokaRig Guest Agent is installed in the guest and someone is logged in to it."
+		case .macOS:
+			"The IP address comes from the bridged network, so only the guest knows it. Turn on Share Clipboard and install the MokaRig Guest Agent to have the guest report it."
+		case .linux:
+			"The IP address comes from the bridged network, so only the guest knows it. Find it in the guest, for example with ip address."
+		}
+	}
+
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
 			Text("Network")
 				.font(.headline)
+			if let bridgedInterface {
+				Text("Bridged to \(bridgedInterface.title)")
+					.foregroundStyle(.secondary)
+			}
 			if let address {
 				Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
 					if let hostName {
@@ -115,9 +135,14 @@ private struct GuestNetworkDetails: View {
 						.textSelection(.enabled)
 						.fixedSize(horizontal: false, vertical: true)
 				}
-			} else {
+			} else if bridgedInterface == nil {
 				Text("Waiting for the virtual machine to get an address…")
 					.foregroundStyle(.secondary)
+			} else {
+				Text(unknownBridgedAddressCaption)
+					.foregroundStyle(.secondary)
+					.textSelection(.enabled)
+					.fixedSize(horizontal: false, vertical: true)
 			}
 			if !portForwards.isEmpty {
 				Divider()

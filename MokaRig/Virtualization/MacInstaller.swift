@@ -33,6 +33,7 @@ final class MacInstaller {
 	func install(name: String, cpuCount: Int, memoryBytes: UInt64, diskBytes: UInt64,
 				 displayWidth: Int, displayHeight: Int, displayPixelsPerInch: Int,
 				 dynamicResolution: Bool, attachMouse: Bool, shareClipboard: Bool,
+				 bridgedInterface: BridgedInterface?,
 				 ipswURL: URL, into library: VMLibrary) async -> VMBundle.ID? {
 		phase = .preparing
 		do {
@@ -61,6 +62,7 @@ final class MacInstaller {
 			metadata.pixelsPerInch = displayPixelsPerInch
 			metadata.dynamicResolution = dynamicResolution
 			metadata.attachMouse = attachMouse
+			metadata.bridgedInterface = bridgedInterface
 			// Guests before macOS 15 fail on a VirtIO driver bug, so they never get the SPICE port.
 			metadata.shareClipboard = shareClipboard && restoreImage.operatingSystemVersion.majorVersion >= 15
 			metadata.needsInstall = true

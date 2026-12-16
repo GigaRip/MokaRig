@@ -16,6 +16,10 @@ import SystemConfiguration
 public struct GuestInfo: Codable, Equatable, Sendable {
 	/// The name the guest announces over mDNS, without the ".local" suffix.
 	public var localHostName: String?
+	/// The guest's IPv4 addresses, leaving out loopback and link-local ones. The host can't learn
+	/// the address of a guest bridged to one of its interfaces any other way, because the address
+	/// comes from that network's DHCP server rather than the host's.
+	public var ipv4Addresses: [String]?
 	/// Whether the agent is watching for the VM being restored from a saved state.
 	public var watchesForRestore: Bool?
 	/// How many messages the virtual clock has sent the agent, and the type of the last one. One
@@ -31,11 +35,34 @@ public struct GuestInfo: Codable, Equatable, Sendable {
 	/// The guest's current details.
 	public static var current: GuestInfo {
 		var info = GuestInfo(localHostName: SCDynamicStoreCopyLocalHostName(nil) as String?)
+		info.ipv4Addresses = currentIPv4Addresses()
 		let diagnostics = RestoreWatcher.diagnostics.withLock { $0 }
 		info.watchesForRestore = diagnostics.isWatching
 		info.clockMessageCount = diagnostics.messageCount
 		info.lastClockMessageType = diagnostics.lastMessageType
 		return info
+	}
+
+	/// The IPv4 addresses of the interfaces that are up, in the order the system lists them.
+	static func currentIPv4Addresses() -> [String] {
+		var first: UnsafeMutablePointer<ifaddrs>?
+		guard getifaddrs(&first) == 0 else { return [] }
+		defer { freeifaddrs(first) }
+		var addresses: [String] = []
+		for entry in sequence(first: first, next: { $0?.pointee.ifa_next }) {
+			guard let entry, let address = entry.pointee.ifa_addr,
+				  address.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+			let flags = Int32(entry.pointee.ifa_flags)
+			guard flags & IFF_UP != 0, flags & IFF_RUNNING != 0, flags & IFF_LOOPBACK == 0 else { continue }
+			var inet = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+			// 169.254.0.0/16 is what an interface picks for itself when no DHCP server answers.
+			if UInt32(bigEndian: inet.s_addr) >> 16 == 0xA9FE { continue }
+			var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+			guard inet_ntop(AF_INET, &inet, &text, socklen_t(text.count)) != nil else { continue }
+			let string = String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+			if !addresses.contains(string) { addresses.append(string) }
+		}
+		return addresses
 	}
 
 	/// The report as the host reads it: JSON followed by a newline.

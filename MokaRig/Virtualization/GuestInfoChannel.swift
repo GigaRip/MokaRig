@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // -----------------------------------------------------------------------------
 
+import Darwin
 import Foundation
 import os
 import Virtualization
@@ -15,19 +16,27 @@ import Virtualization
 nonisolated struct GuestInfo: Equatable, Sendable {
 	/// The name the guest announces over mDNS, without the ".local" suffix.
 	var localHostName: String?
+	/// The guest's IPv4 addresses. Empty from an agent too old to report them.
+	var ipv4Addresses: [String] = []
 
-	/// Reads one report. The guest is untrusted, so anything that isn't a plain host name is dropped.
+	/// Reads one report. The guest is untrusted, so a host name that isn't a plain one and anything
+	/// that isn't an IPv4 address in dotted form are dropped.
 	/// - Returns: Nil if the line isn't a report at all.
 	static func parse(line: Data) -> GuestInfo? {
 		struct Report: Decodable {
 			var localHostName: String?
+			var ipv4Addresses: [String]?
 		}
 		guard let report = try? JSONDecoder().decode(Report.self, from: line) else { return nil }
 		let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
 		let name = report.localHostName.flatMap { name in
 			!name.isEmpty && name.count <= 63 && name.unicodeScalars.allSatisfy(allowed.contains) ? name : nil
 		}
-		return GuestInfo(localHostName: name)
+		let addresses = (report.ipv4Addresses ?? []).prefix(16).filter { address in
+			var parsed = in_addr()
+			return address.count <= 15 && inet_pton(AF_INET, address, &parsed) == 1
+		}
+		return GuestInfo(localHostName: name, ipv4Addresses: Array(addresses))
 	}
 }
 

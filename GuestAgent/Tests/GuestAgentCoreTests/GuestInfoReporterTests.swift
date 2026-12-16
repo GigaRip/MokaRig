@@ -64,6 +64,21 @@ private final class PseudoTerminal {
 		#expect(GuestInfo.current.localHostName?.isEmpty == false)
 	}
 
+	@Test func aReportCarriesItsAddresses() {
+		var info = GuestInfo(localHostName: "guest")
+		info.ipv4Addresses = ["192.168.1.20", "10.0.0.5"]
+		#expect(String(decoding: info.line, as: UTF8.self)
+			== "{\"ipv4Addresses\":[\"192.168.1.20\",\"10.0.0.5\"],\"localHostName\":\"guest\"}\n")
+	}
+
+	@Test func theCurrentAddressesLeaveOutLoopbackAndLinkLocal() {
+		for address in GuestInfo.currentIPv4Addresses() {
+			#expect(!address.hasPrefix("127."))
+			#expect(!address.hasPrefix("169.254."))
+			#expect(address.split(separator: ".").count == 4)
+		}
+	}
+
 	@Test func writesTheLineUnalteredToThePort() async throws {
 		let terminal = try PseudoTerminal()
 		GuestInfoReporter.write(GuestInfo(localHostName: "guest").line, toPortAt: terminal.path)

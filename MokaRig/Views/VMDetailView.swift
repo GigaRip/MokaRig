@@ -46,6 +46,8 @@ struct VMDetailView: View {
 						  systemImage: "cpu")
 				detailRow("Memory", value: memoryDescription(metadata.memorySizeInBytes), systemImage: "memorychip")
 				detailRow("Storage", value: listing.bundle.diskSizeAndUsageDescription, systemImage: "internaldrive")
+				detailRow("Network", value: metadata.bridgedInterface.map { "Bridged to \($0.title)" } ?? "Shared (NAT)",
+						  systemImage: "network")
 				if metadata.guestOS == .macOS {
 					detailRow("Pointer", value: metadata.attachMouse ? "Trackpad & Mouse" : "Trackpad",
 							  systemImage: "cursorarrow")
@@ -457,8 +459,22 @@ struct VMDetailView: View {
 					GuestNetworkButton(address: address, guestOS: listing.metadata.guestOS,
 									   guestInfo: runner.liveInstance(for: listing.id)?.guestInfo,
 									   canReportGuestInfo: listing.metadata.shareClipboard,
+									   bridgedInterface: listing.metadata.bridgedInterface,
 								   portForwards: listing.metadata.portForwards,
 								   portForwardStatuses: runner.liveInstance(for: listing.id)?.portForwarder.statuses ?? [:],
+									   systemImage: "info.circle")
+						.buttonStyle(.borderless)
+				}
+			} else if let bridgedInterface = listing.metadata.bridgedInterface {
+				HStack(spacing: 8) {
+					Text("Unknown")
+						.foregroundStyle(.secondary)
+					GuestNetworkButton(address: nil, guestOS: listing.metadata.guestOS,
+									   guestInfo: runner.liveInstance(for: listing.id)?.guestInfo,
+									   canReportGuestInfo: listing.metadata.shareClipboard,
+									   bridgedInterface: bridgedInterface,
+									   portForwards: listing.metadata.portForwards,
+									   portForwardStatuses: runner.liveInstance(for: listing.id)?.portForwarder.statuses ?? [:],
 									   systemImage: "info.circle")
 						.buttonStyle(.borderless)
 				}

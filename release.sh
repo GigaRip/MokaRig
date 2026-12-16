@@ -166,8 +166,12 @@ echo "==> Archiving"
 #xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
 #  -destination 'generic/platform=macOS' \
 #  archive -archivePath "$ARCHIVE" -quiet
+# -allowProvisioningUpdates lets Xcode fetch the provisioning profiles that the
+# restricted com.apple.vm.networking entitlement needs, using the account signed
+# in to Xcode.
 xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
 	-destination 'generic/platform=macOS' \
+	-allowProvisioningUpdates \
 	MARKETING_VERSION="$VERSION" \
 	CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
 	AGENT_SIGN_ID="$SIGN_ID" \
@@ -190,9 +194,19 @@ cat > "$EXPORT_PLIST" <<'PLIST'
 </plist>
 PLIST
 xcodebuild -exportArchive -archivePath "$ARCHIVE" \
-	-exportOptionsPlist "$EXPORT_PLIST" -exportPath "$EXPORT_DIR" -quiet
+	-exportOptionsPlist "$EXPORT_PLIST" -exportPath "$EXPORT_DIR" \
+	-allowProvisioningUpdates -quiet
 
 [ -d "$APP" ] || { echo "error: export did not produce $APP"; exit 1; }
+
+# A restricted entitlement without a Developer ID provisioning profile that grants
+# it signs and notarizes cleanly, but macOS refuses to launch the app.
+PROFILE="$APP/Contents/embedded.provisionprofile"
+[ -f "$PROFILE" ] || { echo "error: $APP has no embedded provisioning profile"; exit 1; }
+security cms -D -i "$PROFILE" 2>/dev/null | grep -q "com.apple.vm.networking" \
+	|| { echo "error: the embedded provisioning profile doesn't grant com.apple.vm.networking"; exit 1; }
+codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "com.apple.vm.networking" \
+	|| { echo "error: $APP isn't signed with com.apple.vm.networking"; exit 1; }
 
 # --- 4. Build the DMG --------------------------------------------------------
 # Built with diskutil image, which replaces hdiutil's create, attach, resize, and

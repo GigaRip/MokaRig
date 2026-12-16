@@ -40,8 +40,8 @@ final class VMInstance {
 	/// suspend fails, so this can't be carried by `state` the way a failed start is.
 	var suspendFailure: String?
 
-	/// The address macOS has leased to the running VM, or nil while it's stopped or hasn't asked for
-	/// one yet.
+	/// The running VM's address, or nil while it's stopped or before it's known. On the shared
+	/// network that's until the VM asks macOS for one; bridged, until the guest agent reports it.
 	private(set) var guestAddress: GuestAddress?
 	private var addressTask: Task<Void, Never>?
 
@@ -154,12 +154,14 @@ final class VMInstance {
 
 	/// Keeps `guestAddress` current for as long as the VM started by this call to `start()` is up.
 	///
-	/// The leases file is polled because the guest asks for its address some seconds after it boots,
-	/// and nothing announces that it has.
+	/// The address is polled for because the guest asks for it some seconds after it boots, and
+	/// nothing announces that it has.
 	private func watchGuestAddress() {
 		addressTask?.cancel()
 		guestAddress = nil
-		guard let macAddress = runningInfo?.macAddress else { return }
+		guard let runningInfo else { return }
+		let macAddress = runningInfo.macAddress
+		let isBridged = runningInfo.metadata.bridgedInterface != nil
 		addressTask = Task { [weak self] in
 			while !Task.isCancelled {
 				guard let self else { return }
@@ -169,7 +171,12 @@ final class VMInstance {
 					self.guestInfo = nil
 					return
 				case .running:
-					let address = GuestAddress.lookUp(macAddress: macAddress)
+					// A bridged VM's address comes from its network's DHCP server, not the Mac's, so only
+					// the guest can say what it is. The Mac's ARP table would know it too, but reading
+					// that needs the Local Network permission, whose prompt MokaRig avoids.
+					let address = isBridged
+						? self.guestInfo?.ipv4Addresses.first.map { GuestAddress(ipAddress: $0, hostName: nil) }
+						: GuestAddress.lookUp(macAddress: macAddress)
 					if address != self.guestAddress { self.guestAddress = address }
 				default:
 					break

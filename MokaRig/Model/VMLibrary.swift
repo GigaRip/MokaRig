@@ -105,6 +105,7 @@ final class VMLibrary {
 	func createLinuxVM(name: String, cpuCount: Int, memoryBytes: UInt64,
 					   diskBytes: UInt64, displayWidth: Int, displayHeight: Int,
 					   displayPixelsPerInch: Int, dynamicResolution: Bool,
+					   bridgedInterface: BridgedInterface?,
 					   installerISO: URL) throws -> VMListing {
 		let bundle = VMBundle(url: availableBundleURL(forName: name))
 		try bundle.createDirectory()
@@ -117,6 +118,7 @@ final class VMLibrary {
 		metadata.displayHeightInPixels = displayHeight
 		metadata.pixelsPerInch = displayPixelsPerInch
 		metadata.dynamicResolution = dynamicResolution
+		metadata.bridgedInterface = bridgedInterface
 		metadata.needsInstall = true
 		metadata.installerMediaPath = installerISO.path
 		metadata.cloneGroup = UUID()

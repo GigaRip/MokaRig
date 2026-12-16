@@ -51,12 +51,7 @@ enum MacVirtualMachineBuilder {
 		let diskAttachment = try VZDiskImageStorageDeviceAttachment(url: bundle.diskImageURL, readOnly: false)
 		configuration.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: diskAttachment)]
 
-		let network = VZVirtioNetworkDeviceConfiguration()
-		network.attachment = VZNATNetworkDeviceAttachment()
-		if let macAddress {
-			network.macAddress = macAddress
-		}
-		configuration.networkDevices = [network]
+		configuration.networkDevices = [try VZVirtioNetworkDeviceConfiguration.make(for: metadata, macAddress: macAddress)]
 
 		// A Mac keyboard (not a generic USB one) so the guest gets Mac-specific key events — the
 		// Globe/Fn key, media keys, and correct Apple key mapping. Requires a macOS 14+ host, which the

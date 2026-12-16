@@ -9,7 +9,8 @@
 
 import Foundation
 
-/// The network address macOS has leased to a virtual machine.
+/// A virtual machine's network address: the one macOS has leased to it on the shared (NAT) network,
+/// or the one its guest agent reports on a network it's bridged to.
 nonisolated struct GuestAddress: Equatable, Sendable {
 	var ipAddress: String
 	/// The host name the guest gave when it asked for the address, if any. It isn't necessarily a

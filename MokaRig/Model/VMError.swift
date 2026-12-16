@@ -22,6 +22,7 @@ enum VMError: LocalizedError {
 	case suspendFailed(String)
 	case resumeFailed(String)
 	case diskResizeFailed(String)
+	case bridgedInterfaceUnavailable(String)
 
 	var errorDescription: String? {
 		switch self {
@@ -47,6 +48,8 @@ enum VMError: LocalizedError {
 			return "The virtual machine couldn't resume from its saved state: \(reason)\n\nA shared folder or the installer media it was using may be missing, or the state may have been saved by a different version of MokaRig. To start it normally instead, discard the saved state."
 		case .diskResizeFailed(let reason):
 			return "The disk couldn't be resized: \(reason)"
+		case .bridgedInterfaceUnavailable(let name):
+			return "The virtual machine is bridged to \(name), which this Mac doesn't have or can't bridge right now. Choose another network in Configure."
 		}
 	}
 }

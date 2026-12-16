@@ -53,6 +53,9 @@ struct VMMetadata: Codable, Equatable, Sendable {
 	/// Ports on the Mac forwarded to ports in the guest while the VM runs.
 	var portForwards: [PortForward] = []
 
+	/// The Mac's network interface the guest is bridged to, or nil for the shared (NAT) network.
+	var bridgedInterface: BridgedInterface?
+
 	/// A lineage ID identifying VMs that are byte-for-byte copies of one another. Every VM gets a
 	/// unique one at creation; a copy — whether made through Duplicate or by copying the bundle in
 	/// Finder (which inherits this value) — shares it. VMs that share an ID also share a guest identity
@@ -129,7 +132,7 @@ extension VMMetadata {
 	private enum CodingKeys: String, CodingKey {
 		case guestOS, cpuCount, memorySizeInBytes, displayWidthInPixels, displayHeightInPixels
 		case pixelsPerInch, needsInstall, installerMediaPath, dynamicResolution, attachMouse
-		case shareClipboard, attachGuestTools, sharedFolders, portForwards, cloneGroup
+		case shareClipboard, attachGuestTools, sharedFolders, portForwards, bridgedInterface, cloneGroup
 	}
 
 	/// Custom decoding so a `Config.json` written before `attachMouse` or `shareClipboard` existed still
@@ -153,6 +156,7 @@ extension VMMetadata {
 		attachGuestTools = try container.decodeIfPresent(Bool.self, forKey: .attachGuestTools) ?? true
 		sharedFolders = try container.decodeIfPresent([SharedFolder].self, forKey: .sharedFolders) ?? []
 		portForwards = try container.decodeIfPresent([PortForward].self, forKey: .portForwards) ?? []
+		bridgedInterface = try container.decodeIfPresent(BridgedInterface.self, forKey: .bridgedInterface)
 		cloneGroup = try container.decode(UUID.self, forKey: .cloneGroup)
 	}
 }

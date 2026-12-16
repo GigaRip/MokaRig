@@ -48,6 +48,11 @@ few deliberate principles:
   it, ready for SSH or a browser.
 - **Forward ports** on your Mac to a virtual machine, so a service in the guest is always
   at the same `localhost` address.
+- **Bridge** a virtual machine to one of your Mac's network interfaces, such as Wi-Fi or
+  Ethernet, so it gets its own address on your network and other devices can reach it. By
+  default, a virtual machine shares your Mac's connection instead. MokaRig shows a bridged
+  macOS guest's IP address once the MokaRig Guest Agent reports it; find a bridged Linux
+  guest's address in the guest.
 - Start a macOS virtual machine in **macOS Recovery** to repair its disk, reset a password,
   or change security settings.
 - Run each virtual machine in its own window.

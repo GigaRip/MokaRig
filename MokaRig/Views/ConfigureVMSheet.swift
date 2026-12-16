@@ -31,6 +31,7 @@ struct ConfigureVMSheet: View {
 	@State private var shareClipboard: Bool
 	@State private var attachGuestTools: Bool
 	@State private var sharedFolders: [SharedFolder]
+	@State private var bridgedInterface: BridgedInterface?
 	@State private var portForwards: [PortForward]
 	@State private var portForwardPurpose: PortForwardSheet.Purpose?
 	@State private var isChoosingSharedFolder = false
@@ -59,6 +60,7 @@ struct ConfigureVMSheet: View {
 		_shareClipboard = State(initialValue: metadata.shareClipboard)
 		_attachGuestTools = State(initialValue: metadata.attachGuestTools)
 		_sharedFolders = State(initialValue: metadata.sharedFolders)
+		_bridgedInterface = State(initialValue: metadata.bridgedInterface)
 		_portForwards = State(initialValue: metadata.portForwards)
 	}
 
@@ -275,6 +277,10 @@ struct ConfigureVMSheet: View {
 					}
 
 					Section {
+						NetworkPicker(selection: $bridgedInterface)
+					}
+
+					Section {
 						ForEach(portForwards) { forward in
 							LabeledContent {
 								HStack(spacing: 12) {
@@ -411,6 +417,7 @@ struct ConfigureVMSheet: View {
 		metadata.shareClipboard = shareClipboard
 		metadata.attachGuestTools = attachGuestTools
 		metadata.sharedFolders = sharedFolders
+		metadata.bridgedInterface = bridgedInterface
 		metadata.portForwards = portForwards
 		do {
 			// Rename first: it's the only step that can fail on a name collision, and doing it before

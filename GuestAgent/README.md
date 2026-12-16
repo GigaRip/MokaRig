@@ -12,6 +12,11 @@ A Mac announces its name only while it has something to share. Until a sharing s
 Remote Login is turned on in the guest, the name the agent reports is correct but doesn't resolve,
 from the host or from the guest itself.
 
+It reports the guest's IPv4 addresses as well, leaving out loopback and link-local ones. A VM
+bridged to one of the host's network interfaces gets its address from that network's DHCP server,
+not the host's, so the agent's report is the only way MokaRig learns it without reading the host's
+ARP table, which also needs the local network permission.
+
 ## Design
 
 - **One process, no root daemon.** Serial device nodes are world-accessible on macOS, so a per-user

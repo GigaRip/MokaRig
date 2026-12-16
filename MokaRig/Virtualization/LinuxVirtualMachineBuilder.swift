@@ -42,7 +42,7 @@ enum LinuxVirtualMachineBuilder {
 		storageDevices.append(VZVirtioBlockDeviceConfiguration(attachment: diskAttachment))
 		configuration.storageDevices = storageDevices
 
-		configuration.networkDevices = [makeNetworkDevice(macAddress: macAddress)]
+		configuration.networkDevices = [try VZVirtioNetworkDeviceConfiguration.make(for: metadata, macAddress: macAddress)]
 		configuration.graphicsDevices = [makeGraphicsDevice(metadata: metadata)]
 		configuration.audioDevices = [makeOutputAudioDevice()]
 		configuration.keyboards = [VZUSBKeyboardConfiguration()]
@@ -83,15 +83,6 @@ enum LinuxVirtualMachineBuilder {
 	}
 
 	// MARK: - Devices
-
-	private static func makeNetworkDevice(macAddress: VZMACAddress?) -> VZVirtioNetworkDeviceConfiguration {
-		let device = VZVirtioNetworkDeviceConfiguration()
-		device.attachment = VZNATNetworkDeviceAttachment()
-		if let macAddress {
-			device.macAddress = macAddress
-		}
-		return device
-	}
 
 	private static func makeGraphicsDevice(metadata: VMMetadata) -> VZVirtioGraphicsDeviceConfiguration {
 		let device = VZVirtioGraphicsDeviceConfiguration()
