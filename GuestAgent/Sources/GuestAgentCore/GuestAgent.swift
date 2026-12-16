@@ -23,6 +23,8 @@ public final class GuestAgent {
 	public static let defaultPortPath = "/dev/tty.com.redhat.spice.0"
 
 	private static let reconnectDelay = Duration.seconds(5)
+	/// Long enough for the closed port's descriptor to be released, which happens asynchronously.
+	private static let reopenDelay = Duration.milliseconds(100)
 	private static let pollInterval = Duration.milliseconds(250)
 
 	private let logger = Logger(subsystem: "com.gigarip.mokarig.guest-agent", category: "agent")
@@ -36,6 +38,7 @@ public final class GuestAgent {
 	private var reconnectTask: Task<Void, Never>?
 	private var lastOpenError: Int32?
 	private var observers: [any NSObjectProtocol] = []
+	private var restoreWatcher: RestoreWatcher?
 
 	/// Creates an agent.
 	/// - Parameters:
@@ -60,6 +63,24 @@ public final class GuestAgent {
 		if Self.isSessionOnConsole {
 			connect()
 		}
+		let restoreWatcher = RestoreWatcher { [weak self] in self?.reopenAfterRestore() }
+		if restoreWatcher.start() {
+			self.restoreWatcher = restoreWatcher
+		} else {
+			logger.notice("Can't watch for the VM being restored. The clipboard will stop after a suspend and resume.")
+		}
+	}
+
+	/// Virtualization.framework doesn't restore the port's open state when it resumes a saved VM. The
+	/// host then drops what the guest writes without completing the writes, which stalls the port in
+	/// both directions until the guest restarts. Closing and reopening tells the host the port is
+	/// open again, but only if it happens before anything is written to the stale port: restarting
+	/// the agent later doesn't help.
+	private func reopenAfterRestore() {
+		guard port != nil else { return }
+		logger.notice("The VM was restored. Reopening the port.")
+		disconnect()
+		scheduleReconnect(after: Self.reopenDelay)
 	}
 
 	private static var isSessionOnConsole: Bool {
@@ -125,9 +146,9 @@ public final class GuestAgent {
 		}
 	}
 
-	private func scheduleReconnect() {
+	private func scheduleReconnect(after delay: Duration = GuestAgent.reconnectDelay) {
 		reconnectTask = Task { [weak self] in
-			try? await Task.sleep(for: Self.reconnectDelay)
+			try? await Task.sleep(for: delay)
 			guard !Task.isCancelled else { return }
 			self?.reconnectTask = nil
 			self?.connect()

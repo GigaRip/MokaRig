@@ -8,6 +8,7 @@
 // -----------------------------------------------------------------------------
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A sheet for configuring an existing virtual machine. Offered only while the VM is stopped.
 struct ConfigureVMSheet: View {
@@ -21,12 +22,18 @@ struct ConfigureVMSheet: View {
 	@State private var name: String
 	@State private var cpuCount: Int
 	@State private var memoryGB: Int
+	/// The size in GB to grow the disk to, or nil to leave it as it is.
+	@State private var newDiskGB: Int?
 	@State private var resolution: DisplayResolution
 	@State private var dynamicResolution: Bool
 	@State private var retina: Bool
 	@State private var attachMouse: Bool
 	@State private var shareClipboard: Bool
 	@State private var attachGuestTools: Bool
+	@State private var sharedFolders: [SharedFolder]
+	@State private var portForwards: [PortForward]
+	@State private var portForwardPurpose: PortForwardSheet.Purpose?
+	@State private var isChoosingSharedFolder = false
 	@State private var errorMessage: String?
 
 	init(listing: VMListing, selection: Binding<VMBundle.ID?>) {
@@ -51,6 +58,8 @@ struct ConfigureVMSheet: View {
 		_attachMouse = State(initialValue: metadata.attachMouse)
 		_shareClipboard = State(initialValue: metadata.shareClipboard)
 		_attachGuestTools = State(initialValue: metadata.attachGuestTools)
+		_sharedFolders = State(initialValue: metadata.sharedFolders)
+		_portForwards = State(initialValue: metadata.portForwards)
 	}
 
 	/// Processor counts offered, always including the VM's current value.
@@ -65,6 +74,12 @@ struct ConfigureVMSheet: View {
 			? NewVMSheet.memoryOptionsGB.filter { $0 >= NewVMSheet.minMacMemoryGB }
 			: NewVMSheet.memoryOptionsGB
 		return Array(Set(base + [memoryGB])).sorted()
+	}
+
+	/// The sizes (GB) the disk can grow to: the presets larger than it is now.
+	private var largerDiskOptions: [Int] {
+		guard let currentBytes = listing.bundle.diskImageSizeInBytes else { return [] }
+		return NewVMSheet.storageOptionsGB.filter { UInt64($0) * DiskSize.bytesPerGigabyte > currentBytes }
 	}
 
 	/// Display presets offered, always including the VM's current resolution.
@@ -118,11 +133,31 @@ struct ConfigureVMSheet: View {
 						} label: {
 							Label("Memory", systemImage: "memorychip")
 						}
-						LabeledContent {
-							Text(storageDescription)
-								.foregroundStyle(.secondary)
-						} label: {
-							Label("Storage", systemImage: "internaldrive")
+						// A macOS guest keeps its recovery partition at the end of the disk, where it blocks
+						// the main volume from growing into added space, so only Linux disks are resizable.
+						if listing.metadata.guestOS == .linux, !largerDiskOptions.isEmpty {
+							Picker(selection: $newDiskGB) {
+								Text(listing.bundle.diskSizeDescription).tag(Int?.none)
+								ForEach(largerDiskOptions, id: \.self) { gb in
+									Text(DiskSize.description(gigabytes: gb)).tag(Optional(gb))
+								}
+							} label: {
+								VStack(alignment: .leading, spacing: 2) {
+									Label("Storage", systemImage: "internaldrive")
+									Text(newDiskGB != nil
+										 ? "The disk can't be made smaller again. Afterwards, extend the partition and file system inside the guest, for example with growpart, then resize2fs or btrfs filesystem resize."
+										 : "A disk can be made larger, not smaller.")
+										.font(.caption)
+										.foregroundStyle(.secondary)
+								}
+							}
+						} else {
+							LabeledContent {
+								Text(listing.bundle.diskSizeDescription)
+									.foregroundStyle(.secondary)
+							} label: {
+								Label("Storage", systemImage: "internaldrive")
+							}
 						}
 						// The trackpad is always attached; the mouse is the opt-in pointer.
 						if listing.metadata.guestOS == .macOS {
@@ -193,6 +228,89 @@ struct ConfigureVMSheet: View {
 						}
 					}
 
+					Section {
+						ForEach($sharedFolders) { $folder in
+							LabeledContent {
+								HStack(spacing: 12) {
+									Toggle("Read Only", isOn: $folder.readOnly)
+										.toggleStyle(.checkbox)
+									Button(role: .destructive) {
+										sharedFolders.removeAll { $0.id == folder.id }
+									} label: {
+										Label("Stop Sharing", systemImage: "minus.circle")
+											.labelStyle(.iconOnly)
+									}
+									// An explicit style so the button takes its own clicks; with the
+									// default style a grouped form row treats the whole row as a button.
+									.buttonStyle(.borderless)
+									.help("Stop Sharing")
+								}
+							} label: {
+								Label {
+									VStack(alignment: .leading, spacing: 2) {
+										Text(folder.url.lastPathComponent)
+										Text(folder.url.deletingLastPathComponent().path)
+											.font(.caption)
+											.foregroundStyle(.secondary)
+											.lineLimit(1)
+											.truncationMode(.middle)
+									}
+								} icon: {
+									Image(systemName: "folder")
+								}
+							}
+						}
+						Button {
+							isChoosingSharedFolder = true
+						} label: {
+							Label("Add Folder…", systemImage: "plus")
+						}
+					} header: {
+						Text("Shared Folders")
+					} footer: {
+						Text(sharedFoldersCaption)
+							.font(.caption)
+							.foregroundStyle(.secondary)
+							.frame(maxWidth: .infinity, alignment: .leading)
+					}
+
+					Section {
+						ForEach(portForwards) { forward in
+							LabeledContent {
+								HStack(spacing: 12) {
+									Text("Guest port \(String(forward.guestPort))")
+										.foregroundStyle(.secondary)
+									Button("Edit…") {
+										portForwardPurpose = .edit(forward)
+									}
+									.buttonStyle(.bordered)
+									Button(role: .destructive) {
+										portForwards.removeAll { $0.id == forward.id }
+									} label: {
+										Label("Stop Forwarding", systemImage: "minus.circle")
+											.labelStyle(.iconOnly)
+									}
+									.buttonStyle(.borderless)
+									.help("Stop Forwarding")
+								}
+							} label: {
+								Label(forward.hostAddress, systemImage: "arrow.left.arrow.right")
+							}
+						}
+						Button {
+							portForwardPurpose = .add
+						} label: {
+							Label("Add Port…", systemImage: "plus")
+						}
+					} header: {
+						Text("Port Forwarding")
+					} footer: {
+						Text("While the virtual machine runs, connections to localhost on the Mac's port go to the guest's port. Only this Mac can connect. The service in the guest must accept connections from the network, not just from the guest itself.")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+							.frame(maxWidth: .infinity, alignment: .leading)
+					}
+
 					if let errorMessage {
 						Section {
 							Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -213,6 +331,22 @@ struct ConfigureVMSheet: View {
 		}
 		.frame(minWidth: 460)
 		.presentationSizing(.fitted)
+		.sheet(item: $portForwardPurpose) { purpose in
+			PortForwardSheet(purpose: purpose, forwards: portForwards) { forward in
+				if let index = portForwards.firstIndex(where: { $0.id == forward.id }) {
+					portForwards[index] = forward
+				} else {
+					portForwards.append(forward)
+				}
+			}
+		}
+		.fileImporter(isPresented: $isChoosingSharedFolder, allowedContentTypes: [.folder],
+					  allowsMultipleSelection: true) { result in
+			guard case .success(let urls) = result else { return }
+			for url in urls where !sharedFolders.contains(where: { $0.path == url.path }) {
+				sharedFolders.append(SharedFolder(path: url.path, readOnly: false))
+			}
+		}
 	}
 
 	/// A leading-aligned title matching the New Virtual Machine sheet.
@@ -233,15 +367,6 @@ struct ConfigureVMSheet: View {
 
 	// MARK: - Derived state
 
-	private var storageDescription: String {
-		guard let bytes = listing.bundle.diskImageSizeInBytes else { return "—" }
-		let gigabytes = Double(bytes) / 1_073_741_824
-		if gigabytes >= 1024 {
-			return String(format: "%.0f TB", gigabytes / 1024)
-		}
-		return String(format: "%.0f GB", gigabytes)
-	}
-
 	private var resolvedName: String {
 		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
 		return trimmed.isEmpty ? listing.name : trimmed
@@ -252,6 +377,12 @@ struct ConfigureVMSheet: View {
 		listing.metadata.guestOS == .linux
 			? "The guest display resizes to match the window. Requires a guest agent (e.g. spice-vdagent)."
 			: "The guest display resizes to match the window."
+	}
+
+	private var sharedFoldersCaption: String {
+		listing.metadata.guestOS == .macOS
+			? "Shared folders appear in the guest at \(SharedFolder.macGuestLocation). Requires macOS 13 or later in the guest."
+			: "Mount shared folders in the guest with: sudo mount -t virtiofs \(SharedFolder.linuxMountTag) /mnt"
 	}
 
 	/// The display density to store: the Retina toggle drives it for macOS; Linux keeps the preset's
@@ -265,6 +396,10 @@ struct ConfigureVMSheet: View {
 	// MARK: - Actions
 
 	private func save() {
+		if let problem = PortForward.problem(in: portForwards) {
+			errorMessage = problem
+			return
+		}
 		var metadata = listing.metadata
 		metadata.cpuCount = cpuCount
 		metadata.memorySizeInBytes = UInt64(memoryGB) * 1_073_741_824
@@ -275,10 +410,15 @@ struct ConfigureVMSheet: View {
 		metadata.attachMouse = attachMouse
 		metadata.shareClipboard = shareClipboard
 		metadata.attachGuestTools = attachGuestTools
+		metadata.sharedFolders = sharedFolders
+		metadata.portForwards = portForwards
 		do {
 			// Rename first: it's the only step that can fail on a name collision, and doing it before
 			// writing config leaves nothing to unwind if it throws. A no-op rename returns `listing`.
 			let renamed = try library.rename(listing, to: resolvedName)
+			if let newDiskGB {
+				try library.growDisk(of: renamed, toSizeInBytes: UInt64(newDiskGB) * DiskSize.bytesPerGigabyte)
+			}
 			try library.update(renamed, metadata: metadata)
 			// Drop any cached instance so the next launch rebuilds from the edited config (e.g.
 			// adding/removing the pointing device). Safe because editing only happens while stopped.

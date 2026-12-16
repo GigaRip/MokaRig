@@ -12,7 +12,10 @@ import Virtualization
 
 /// Builds a `VZVirtualMachineConfiguration` for a Linux guest from a VM bundle.
 enum LinuxVirtualMachineBuilder {
-	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata) throws -> VZVirtualMachineConfiguration {
+	/// - Parameter macAddress: The network device's MAC address, to match the one a saved state was
+	///   taken with. Nil lets Virtualization pick a random one.
+	static func makeConfiguration(bundle: VMBundle, metadata: VMMetadata,
+								  macAddress: VZMACAddress? = nil) throws -> VZVirtualMachineConfiguration {
 		let configuration = VZVirtualMachineConfiguration()
 		configuration.cpuCount = clampedCPUCount(metadata.cpuCount)
 		configuration.memorySize = clampedMemorySize(metadata.memorySizeInBytes)
@@ -39,12 +42,15 @@ enum LinuxVirtualMachineBuilder {
 		storageDevices.append(VZVirtioBlockDeviceConfiguration(attachment: diskAttachment))
 		configuration.storageDevices = storageDevices
 
-		configuration.networkDevices = [makeNetworkDevice()]
+		configuration.networkDevices = [makeNetworkDevice(macAddress: macAddress)]
 		configuration.graphicsDevices = [makeGraphicsDevice(metadata: metadata)]
 		configuration.audioDevices = [makeOutputAudioDevice()]
 		configuration.keyboards = [VZUSBKeyboardConfiguration()]
 		configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
 		configuration.consoleDevices = [VZVirtioConsoleDeviceConfiguration.spiceAgent()]
+		if let sharedFolders = VZVirtioFileSystemDeviceConfiguration.sharedFolders(metadata.sharedFolders, guestOS: .linux) {
+			configuration.directorySharingDevices = [sharedFolders]
+		}
 
 		do {
 			try configuration.validate()
@@ -78,9 +84,12 @@ enum LinuxVirtualMachineBuilder {
 
 	// MARK: - Devices
 
-	private static func makeNetworkDevice() -> VZVirtioNetworkDeviceConfiguration {
+	private static func makeNetworkDevice(macAddress: VZMACAddress?) -> VZVirtioNetworkDeviceConfiguration {
 		let device = VZVirtioNetworkDeviceConfiguration()
 		device.attachment = VZNATNetworkDeviceAttachment()
+		if let macAddress {
+			device.macAddress = macAddress
+		}
 		return device
 	}
 

@@ -25,8 +25,13 @@ struct VMDetailView: View {
 	@State private var isPresentingEdit = false
 	@State private var isPresentingDuplicate = false
 	@State private var isConfirmingIndependent = false
+	@State private var isConfirmingDiscardSavedState = false
 	@State private var isBlockedBySibling = false
 	@State private var blockingSiblingName = ""
+	@State private var snapshotNamePurpose: SnapshotNameSheet.Purpose?
+	@State private var snapshotToRestore: VMSnapshot?
+	@State private var snapshotToDelete: VMSnapshot?
+	@State private var snapshotErrorMessage: String?
 
 	var body: some View {
 		let metadata = listing.metadata
@@ -40,7 +45,7 @@ struct VMDetailView: View {
 				detailRow("Compute", value: metadata.cpuCount == 1 ? "1 Core" : "\(metadata.cpuCount) Cores",
 						  systemImage: "cpu")
 				detailRow("Memory", value: memoryDescription(metadata.memorySizeInBytes), systemImage: "memorychip")
-				detailRow("Storage", value: storageDescription(listing.bundle), systemImage: "internaldrive")
+				detailRow("Storage", value: listing.bundle.diskSizeAndUsageDescription, systemImage: "internaldrive")
 				if metadata.guestOS == .macOS {
 					detailRow("Pointer", value: metadata.attachMouse ? "Trackpad & Mouse" : "Trackpad",
 							  systemImage: "cursorarrow")
@@ -66,8 +71,118 @@ struct VMDetailView: View {
 							  systemImage: "sparkles")
 				}
 			}
+			if !metadata.sharedFolders.isEmpty {
+				Section {
+					let guestNames = SharedFolder.canonicalGuestNames(for: metadata.sharedFolders)
+					ForEach(Array(zip(metadata.sharedFolders, guestNames)), id: \.0.id) { folder, guestName in
+						LabeledContent {
+							Text(folder.exists ? (folder.readOnly ? "Read Only" : "Read & Write") : "Not Found")
+								.foregroundStyle(folder.exists ? .secondary : Color.red)
+						} label: {
+							Label {
+								VStack(alignment: .leading, spacing: 2) {
+									Text(guestName)
+									Text(folder.path)
+										.font(.caption)
+										.foregroundStyle(.secondary)
+										.lineLimit(1)
+										.truncationMode(.middle)
+								}
+							} icon: {
+								Image(systemName: "folder")
+							}
+						}
+					}
+				} header: {
+					Text("Shared Folders")
+				} footer: {
+					Text(sharedFoldersCaption)
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.textSelection(.enabled)
+						.frame(maxWidth: .infinity, alignment: .leading)
+				}
+			}
+			if !metadata.portForwards.isEmpty {
+				Section("Port Forwarding") {
+					let statuses = runner.liveInstance(for: listing.id)?.portForwarder.statuses ?? [:]
+					ForEach(metadata.portForwards) { forward in
+						LabeledContent {
+							Text("Guest port \(String(forward.guestPort))")
+								.foregroundStyle(.secondary)
+						} label: {
+							Label {
+								VStack(alignment: .leading, spacing: 2) {
+									Text(forward.hostAddress)
+										.textSelection(.enabled)
+									if case .failed(let reason) = statuses[forward.id] {
+										Text(reason)
+											.font(.caption)
+											.foregroundStyle(.red)
+									}
+								}
+							} icon: {
+								Image(systemName: "arrow.left.arrow.right")
+							}
+						}
+					}
+				}
+			}
 			Section("Status") {
 				detailRow("State", value: runStateDescription, systemImage: runStateSymbol)
+				if runState == .running {
+					addressRow
+				}
+				if listing.isSuspended && !isActive {
+					Button {
+						isConfirmingDiscardSavedState = true
+					} label: {
+						Label("Discard Saved State…", systemImage: "xmark.circle")
+					}
+				}
+			}
+			Section("Snapshots") {
+				ForEach(listing.snapshots) { snapshot in
+					LabeledContent {
+						HStack(spacing: 12) {
+							Button("Restore…") {
+								snapshotToRestore = snapshot
+							}
+							Button("Rename…") {
+								snapshotNamePurpose = .rename(snapshot)
+							}
+							Button(role: .destructive) {
+								snapshotToDelete = snapshot
+							} label: {
+								Label("Delete Snapshot", systemImage: "trash")
+									.labelStyle(.iconOnly)
+							}
+							.help("Delete Snapshot")
+						}
+						// An explicit style so each button takes its own clicks; with the default style a
+						// grouped form row treats the whole row as a single button.
+						.buttonStyle(.bordered)
+						.disabled(isActive)
+					} label: {
+						Label {
+							VStack(alignment: .leading, spacing: 2) {
+								Text(snapshot.name)
+								Text(snapshot.createdAt.formatted(date: .abbreviated, time: .shortened))
+									.font(.caption)
+									.foregroundStyle(.secondary)
+							}
+						} icon: {
+							Image(systemName: "clock.arrow.circlepath")
+						}
+					}
+				}
+				// A snapshot captures the disk image, which is only consistent while stopped.
+				Button {
+					snapshotNamePurpose = .take
+				} label: {
+					Label("Take Snapshot…", systemImage: "camera")
+				}
+				.disabled(isActive)
 			}
 			// Shown only while the VM still has clone siblings: explains the shared-identity guard
 			// and how to lift it. Keyed on siblings, not just the group ID, so a lone leftover group
@@ -90,6 +205,9 @@ struct VMDetailView: View {
 					} label: {
 						Label("Make Independent…", systemImage: "person.crop.circle.badge.checkmark")
 					}
+					// Making a VM independent changes its machine identifier, which its saved state
+					// can't be restored under.
+					.disabled(listing.isSuspended)
 				}
 			}
 			// Installer controls for a Linux VM: eject the attached installer, or re-attach it if it
@@ -126,8 +244,13 @@ struct VMDetailView: View {
 			// Run/Stop is a distinct primary action, so it stands on its own pill.
 			ToolbarItemGroup(placement: .primaryAction) {
 				if isActive {
-					// Graceful shutdown is only offered once the guest is fully up.
+					// Suspend and graceful shutdown are only offered once the guest is fully up.
 					if runState == .running {
+						Button {
+							runner.suspend(listing.id)
+						} label: {
+							Label("Suspend", systemImage: "pause.fill")
+						}
 						Button {
 							runner.requestStop(listing.id)
 						} label: {
@@ -139,17 +262,23 @@ struct VMDetailView: View {
 					} label: {
 						Label("Force Stop", systemImage: "power")
 					}
+					.disabled(runState == .suspending)
 				} else {
-					Button {
-						if let running = library.cloneSiblings(of: listing).first(where: { runner.isActive($0.id) }) {
-							blockingSiblingName = running.name
-							isBlockedBySibling = true
-						} else {
-							runner.start(listing)
-							openWindow(id: MokaRigApp.runnerWindowID, value: listing.bundle.url)
+					if canStartInRecovery {
+						Menu {
+							Button("Start in Recovery") { start(inRecovery: true) }
+						} label: {
+							Label("Run", systemImage: "play.fill")
+						} primaryAction: {
+							start()
 						}
-					} label: {
-						Label("Run", systemImage: "play.fill")
+						.help("Run, or click the arrow to start in macOS Recovery")
+					} else {
+						Button {
+							start()
+						} label: {
+							Label(listing.isSuspended ? "Resume" : "Run", systemImage: "play.fill")
+						}
 					}
 				}
 			}
@@ -164,7 +293,9 @@ struct VMDetailView: View {
 				} label: {
 					Label("Configure", systemImage: "gearshape")
 				}
-				.disabled(isActive)
+				// A suspended VM resumes with the settings it was suspended with, so there's nothing
+				// to configure until it's running normally again.
+				.disabled(isActive || listing.isSuspended)
 
 				Button {
 					isPresentingDuplicate = true
@@ -222,6 +353,14 @@ struct VMDetailView: View {
 		} message: {
 			Text("Unsaved work in the guest may be lost — this is like pulling the plug.")
 		}
+		.confirmationDialog("Discard the saved state of “\(listing.name)”?",
+							isPresented: $isConfirmingDiscardSavedState, titleVisibility: .visible) {
+			Button("Discard Saved State", role: .destructive) {
+				try? library.discardSavedState(listing)
+			}
+		} message: {
+			Text("The virtual machine will start with a normal boot instead of resuming. Unsaved work in the guest is lost — this is like pulling the plug at the moment it was suspended.")
+		}
 		.sheet(isPresented: $isPresentingDuplicate) {
 			DuplicateVMSheet(listing: listing, selection: $selection)
 		}
@@ -235,6 +374,39 @@ struct VMDetailView: View {
 		}
 		.cannotStartCloneAlert(isPresented: $isBlockedBySibling,
 							   vmName: listing.name, runningSiblingName: blockingSiblingName)
+		.sheet(item: $snapshotNamePurpose) { purpose in
+			SnapshotNameSheet(listing: listing, purpose: purpose)
+		}
+		.confirmationDialog("Restore “\(listing.name)” to “\(snapshotToRestore?.name ?? "")”?",
+							isPresented: isPresenting($snapshotToRestore), titleVisibility: .visible,
+							presenting: snapshotToRestore) { snapshot in
+			Button("Save Current State, Then Restore") {
+				performSnapshotAction {
+					try library.restoreSnapshot(snapshot, of: listing,
+												savingCurrentStateAs: "Before restoring to “\(snapshot.name)”")
+				}
+			}
+			Button("Restore", role: .destructive) {
+				performSnapshotAction { try library.restoreSnapshot(snapshot, of: listing) }
+			}
+		} message: { _ in
+			Text("The virtual machine's disk and settings return to how they were when the snapshot was taken. Changes made since then are lost unless you save the current state first.")
+		}
+		.confirmationDialog("Delete the snapshot “\(snapshotToDelete?.name ?? "")”?",
+							isPresented: isPresenting($snapshotToDelete), titleVisibility: .visible,
+							presenting: snapshotToDelete) { snapshot in
+			Button("Delete Snapshot", role: .destructive) {
+				performSnapshotAction { try library.deleteSnapshot(snapshot, of: listing) }
+			}
+		} message: { _ in
+			Text("The virtual machine itself isn't changed. Deleting a snapshot can't be undone.")
+		}
+		.alert("Snapshot Failed", isPresented: isPresenting($snapshotErrorMessage),
+			   presenting: snapshotErrorMessage) { _ in
+			Button("OK", role: .cancel) { }
+		} message: { message in
+			Text(message)
+		}
 	}
 
 	// MARK: - Rows
@@ -248,6 +420,86 @@ struct VMDetailView: View {
 		}
 	}
 
+	/// The running VM's address on the Mac's virtual network, with a button to copy it.
+	/// Whether the VM can boot into macOS Recovery: a suspended one resumes when started, and one
+	/// still installing has no Recovery yet.
+	private var canStartInRecovery: Bool {
+		listing.metadata.guestOS == .macOS && !listing.metadata.needsInstall && !listing.isSuspended
+	}
+
+	/// Starts the VM and opens its window, unless a copy sharing its identity is already running.
+	private func start(inRecovery: Bool = false) {
+		if let running = library.cloneSiblings(of: listing).first(where: { runner.isActive($0.id) }) {
+			blockingSiblingName = running.name
+			isBlockedBySibling = true
+		} else {
+			runner.start(listing, inRecovery: inRecovery)
+			openWindow(id: MokaRigApp.runnerWindowID, value: listing.bundle.url)
+		}
+	}
+
+	private var addressRow: some View {
+		let address = runner.liveInstance(for: listing.id)?.guestAddress
+		return LabeledContent {
+			if let address {
+				HStack(spacing: 8) {
+					Text(address.ipAddress)
+						.textSelection(.enabled)
+					Button {
+						NSPasteboard.general.clearContents()
+						NSPasteboard.general.setString(address.ipAddress, forType: .string)
+					} label: {
+						Label("Copy Address", systemImage: "doc.on.doc")
+							.labelStyle(.iconOnly)
+					}
+					.buttonStyle(.borderless)
+					.help("Copy Address")
+					GuestNetworkButton(address: address, guestOS: listing.metadata.guestOS,
+									   guestInfo: runner.liveInstance(for: listing.id)?.guestInfo,
+									   canReportGuestInfo: listing.metadata.shareClipboard,
+								   portForwards: listing.metadata.portForwards,
+								   portForwardStatuses: runner.liveInstance(for: listing.id)?.portForwarder.statuses ?? [:],
+									   systemImage: "info.circle")
+						.buttonStyle(.borderless)
+				}
+			} else {
+				Text("Waiting for address…")
+					.foregroundStyle(.secondary)
+			}
+		} label: {
+			Label("Address", systemImage: "network")
+		}
+	}
+
+	// MARK: - Shared folders
+
+	private var sharedFoldersCaption: String {
+		listing.metadata.guestOS == .macOS
+			? "Shared folders appear in the guest at \(SharedFolder.macGuestLocation). Requires macOS 13 or later in the guest."
+			: "Mount shared folders in the guest with: sudo mount -t virtiofs \(SharedFolder.linuxMountTag) /mnt"
+	}
+
+	// MARK: - Snapshots
+
+	private func performSnapshotAction(_ action: () throws -> Void) {
+		do {
+			try action()
+			// A restore can change the config, so drop any cached instance and let the next launch
+			// rebuild from what's on disk. Safe because snapshot actions only happen while stopped.
+			runner.forget(listing.id)
+		} catch {
+			// Deferred so the dialog that triggered the action finishes dismissing first.
+			let message = error.localizedDescription
+			Task { @MainActor in snapshotErrorMessage = message }
+		}
+	}
+
+	/// A presentation binding that is true while an optional item is set, and clears it on dismissal.
+	private func isPresenting<Item>(_ item: Binding<Item?>) -> Binding<Bool> {
+		Binding(get: { item.wrappedValue != nil },
+				set: { if !$0 { item.wrappedValue = nil } })
+	}
+
 	// MARK: - Run state
 
 	private var runState: VMRunState {
@@ -256,20 +508,21 @@ struct VMDetailView: View {
 
 	private var runStateDescription: String {
 		switch runState {
-		case .stopped: return "Stopped"
-		case .starting: return "Starting…"
+		case .stopped: return listing.isSuspended ? "Suspended" : "Stopped"
+		case .starting: return listing.isSuspended ? "Resuming…" : "Starting…"
 		case .running: return "Running"
 		case .stopping: return "Stopping…"
-		case .failed: return "Stopped (failed to start)"
+		case .suspending: return "Suspending…"
+		case .failed: return listing.isSuspended ? "Suspended (failed to resume)" : "Stopped (failed to start)"
 		}
 	}
 
 	private var runStateSymbol: String {
 		switch runState {
 		case .running: return "play.circle"
-		case .starting, .stopping: return "clock"
+		case .starting, .stopping, .suspending: return "clock"
 		case .failed: return "exclamationmark.triangle"
-		case .stopped: return "stop.circle"
+		case .stopped: return listing.isSuspended ? "pause.circle" : "stop.circle"
 		}
 	}
 
@@ -277,15 +530,6 @@ struct VMDetailView: View {
 
 	private func memoryDescription(_ bytes: UInt64) -> String {
 		let gigabytes = Double(bytes) / 1_073_741_824
-		return String(format: "%.0f GB", gigabytes)
-	}
-
-	private func storageDescription(_ bundle: VMBundle) -> String {
-		guard let bytes = bundle.diskImageSizeInBytes else { return "—" }
-		let gigabytes = Double(bytes) / 1_073_741_824
-		if gigabytes >= 1024 {
-			return String(format: "%.0f TB", gigabytes / 1024)
-		}
 		return String(format: "%.0f GB", gigabytes)
 	}
 }

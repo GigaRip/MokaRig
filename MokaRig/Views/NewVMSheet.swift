@@ -45,8 +45,9 @@ struct NewVMSheet: View {
 			.filter { UInt64($0) * 1_073_741_824 <= ceiling }
 	}()
 
-	/// Offered storage sizes (GB). Disk images are sparse, so a large size doesn't consume space up front.
-	static let storageOptionsGB = [32, 64, 128, 256, 512, 1024]
+	/// Offered storage sizes, in decimal GB (see `DiskSize`). Disk images are sparse, so a large size
+	/// doesn't consume space up front.
+	static let storageOptionsGB = [32, 64, 128, 256, 512, 1000]
 
 	/// The smallest disk offered for a macOS guest — the OS and its updates need more room than Linux.
 	static let minMacStorageGB = 128
@@ -123,7 +124,7 @@ struct NewVMSheet: View {
 						.disabled(isBusy)
 						Picker(selection: $diskGB) {
 							ForEach(storageOptions, id: \.self) { gb in
-								Text(gb >= 1024 ? "\(gb / 1024) TB" : "\(gb) GB").tag(gb)
+								Text(DiskSize.description(gigabytes: gb)).tag(gb)
 							}
 						} label: {
 							Label("Storage", systemImage: "internaldrive")
@@ -332,7 +333,7 @@ struct NewVMSheet: View {
 		guard let mediaURL else { return }
 		errorMessage = nil
 		let memoryBytes = UInt64(memoryGB) * 1_073_741_824
-		let diskBytes = UInt64(diskGB) * 1_073_741_824
+		let diskBytes = UInt64(diskGB) * DiskSize.bytesPerGigabyte
 
 		switch guestOS {
 		case .linux:

@@ -78,4 +78,27 @@ struct VMBundle: Identifiable, Hashable, Sendable {
 		defer { try? handle.close() }
 		try handle.truncate(atOffset: sizeInBytes)
 	}
+
+	/// Makes the main disk image larger. The added space is sparse, so it takes no room on the Mac
+	/// until the guest writes to it, and the guest sees a bigger disk whose partitions are unchanged.
+	///
+	/// The machine must be stopped. A disk is never made smaller: that would cut off whatever the
+	/// guest keeps at the end of it.
+	/// - Throws: `VMError.diskResizeFailed` if the size isn't larger than the current one or the image
+	///   can't be extended.
+	func growDiskImage(toSizeInBytes newSize: UInt64) throws {
+		guard let currentSize = diskImageSizeInBytes else {
+			throw VMError.missingBundleFile(diskImageURL.lastPathComponent)
+		}
+		guard newSize > currentSize else {
+			throw VMError.diskResizeFailed("The new size must be larger than the current one.")
+		}
+		do {
+			let handle = try FileHandle(forWritingTo: diskImageURL)
+			defer { try? handle.close() }
+			try handle.truncate(atOffset: newSize)
+		} catch {
+			throw VMError.diskResizeFailed(error.localizedDescription)
+		}
+	}
 }

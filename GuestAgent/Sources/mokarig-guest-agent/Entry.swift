@@ -13,6 +13,7 @@ import GuestAgentCore
 /// The agent's entry point. It takes no arguments in normal use.
 ///
 /// - `--port <path>` uses another device node.
+/// - `--info-port <path>` uses another device node for the reports about the guest.
 /// - `--pasteboard <name>` uses a named pasteboard instead of the general one, so end-to-end tests
 ///   leave the real clipboard alone.
 @main
@@ -26,8 +27,10 @@ struct Entry {
 
 		let agent = GuestAgent(portPath: portPath, backend: SystemPasteboard(pasteboard: pasteboard))
 		agent.run()
-		// The agent is reached through dispatch sources and notifications for the life of the process.
-		withExtendedLifetime(agent) {
+		let reporter = GuestInfoReporter(portPath: arguments.string(forKey: "info-port") ?? GuestInfoReporter.defaultPortPath)
+		reporter.run()
+		// Both are reached through dispatch sources and notifications for the life of the process.
+		withExtendedLifetime((agent, reporter)) {
 			RunLoop.main.run()
 		}
 	}

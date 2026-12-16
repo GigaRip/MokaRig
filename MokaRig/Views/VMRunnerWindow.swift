@@ -50,9 +50,11 @@ private struct VMRunnerContent: View {
 	@State private var contentWidth: CGFloat = 0
 	@State private var isConfirmingForceStop = false
 	@State private var isConfirmingClose = false
+	@State private var isConfirmingDiscardSavedState = false
 	@State private var closeConfirmed = false
 	/// Whether the guest currently holds keyboard focus (clicked into) versus the host (title bar).
 	@State private var keyboardCaptured = false
+	@State private var captureRequest: VirtualMachineHostView.CaptureRequest?
 	/// The guest's live pixel resolution while in Fit to Window mode; `.zero` until first reported.
 	@State private var guestPixelSize: CGSize = .zero
 	/// Debounces writing the Fit-to-Window size back to the VM's config as the user drags to resize.
@@ -82,8 +84,8 @@ private struct VMRunnerContent: View {
 	/// Tooltip for the keyboard-capture indicator, explaining which way input is currently routed.
 	private var keyboardHelp: String {
 		keyboardCaptured
-			? "Keyboard input is going to the virtual machine. Click the title bar to return control to the host."
-			: "Click inside the window to send keyboard input to the virtual machine."
+			? "Keyboard input is going to the virtual machine. Click here or the title bar to return control to the host."
+			: "Click here or inside the window to send keyboard input to the virtual machine."
 	}
 
 	var body: some View {
@@ -95,13 +97,18 @@ private struct VMRunnerContent: View {
 								height: listing.metadata.displayHeightInPixels),
 			reconfiguresDisplayOnResize: listing.metadata.dynamicResolution,
 			shouldClose: {
-				// Closing a running VM powers it off, so veto the close and confirm first, like
-				// the power button. The close proceeds once confirmed, or if the VM isn't running.
+				// Closing a running VM stops it, so veto the close and ask how first. The close
+				// proceeds once the VM has stopped, or right away if it isn't running.
 				if closeConfirmed || !runner.isActive(listing.id) { return true }
-				isConfirmingClose = true
+				if runner.liveInstance(for: listing.id)?.state == .suspending {
+					closeConfirmed = true
+				} else {
+					isConfirmingClose = true
+				}
 				return false
 			},
 			keyboardCaptured: $keyboardCaptured,
+			captureRequest: captureRequest,
 			guestIsRunning: state == .running,
 			onGuestPixelSizeChange: { guestPixelSize = $0 })
 			.background(.black)
@@ -120,14 +127,32 @@ private struct VMRunnerContent: View {
 							specChip(listing.metadata.cpuCount == 1 ? "1 Core" : "\(listing.metadata.cpuCount) Cores",
 									 systemImage: "cpu")
 							specChip(memoryDescription(listing.metadata.memorySizeInBytes), systemImage: "memorychip")
-							specChip(storageDescription(listing.bundle), systemImage: "internaldrive")
+							specChip(listing.bundle.diskSizeDescription, systemImage: "internaldrive")
 							specChip(sizeChipText, systemImage: "display")
 							if listing.metadata.dynamicResolution {
 								specChip("Fit to Window", systemImage: "arrow.up.left.and.arrow.down.right")
 							}
-							Image(systemName: keyboardCaptured ? "keyboard.fill" : "keyboard")
-								.foregroundStyle(keyboardCaptured ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
-								.help(keyboardHelp)
+							if state == .running {
+								GuestNetworkButton(address: instance?.guestAddress, guestOS: listing.metadata.guestOS,
+												   guestInfo: instance?.guestInfo,
+												   canReportGuestInfo: listing.metadata.shareClipboard,
+											   portForwards: listing.metadata.portForwards,
+											   portForwardStatuses: instance?.portForwarder.statuses ?? [:],
+												   showsAddress: true)
+									.buttonStyle(.plain)
+									.foregroundStyle(.secondary)
+							}
+							Button {
+								captureRequest = .init(id: (captureRequest?.id ?? 0) + 1,
+													   eventNumber: NSApp.currentEvent?.eventNumber)
+							} label: {
+								Image(systemName: keyboardCaptured ? "keyboard.fill" : "keyboard")
+									.foregroundStyle(keyboardCaptured ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+							}
+							.buttonStyle(.plain)
+							.disabled(state != .running)
+							.accessibilityLabel(keyboardCaptured ? "Return Keyboard to Mac" : "Send Keyboard to Virtual Machine")
+							.help(keyboardHelp)
 						}
 						.padding(.horizontal, 16)
 					}
@@ -135,14 +160,32 @@ private struct VMRunnerContent: View {
 				ToolbarItemGroup(placement: .primaryAction) {
 					switch state {
 					case .stopped, .failed:
-						Button {
-							runner.start(listing)
-						} label: {
-							Label("Start", systemImage: "play.fill")
+						// A suspended VM resumes when started, and one still installing has no
+						// Recovery yet.
+						if listing.metadata.guestOS == .macOS && !listing.metadata.needsInstall && !listing.isSuspended {
+							Menu {
+								Button("Start in Recovery") { runner.start(listing, inRecovery: true) }
+							} label: {
+								Label("Start", systemImage: "play.fill")
+							} primaryAction: {
+								runner.start(listing)
+							}
+							.help("Start, or click the arrow to start in macOS Recovery")
+						} else {
+							Button {
+								runner.start(listing)
+							} label: {
+								Label(listing.isSuspended ? "Resume" : "Start", systemImage: "play.fill")
+							}
 						}
 					default:
-						// Graceful shutdown is only offered once the guest is fully up.
+						// Suspend and graceful shutdown are only offered once the guest is fully up.
 						if state == .running {
+							Button {
+								runner.suspend(listing.id)
+							} label: {
+								Label("Suspend", systemImage: "pause.fill")
+							}
 							Button {
 								runner.requestStop(listing.id)
 							} label: {
@@ -154,10 +197,18 @@ private struct VMRunnerContent: View {
 						} label: {
 							Label("Force Stop", systemImage: "power")
 						}
+						.disabled(state == .suspending)
 					}
 				}
 			}
 			.overlay { statusOverlay(for: state) }
+			.alert("Couldn’t Suspend “\(listing.name)”",
+				   isPresented: Binding(get: { instance?.suspendFailure != nil },
+										set: { if !$0 { instance?.suspendFailure = nil } })) {
+				Button("OK", role: .cancel) { }
+			} message: {
+				Text(instance?.suspendFailure ?? "")
+			}
 			.onAppear {
 				let instance = runner.makeInstance(for: listing)
 				if instance.state == .stopped { instance.start() }
@@ -173,6 +224,10 @@ private struct VMRunnerContent: View {
 					if closeConfirmed { dismiss() }
 				}
 			}
+			.onChange(of: instance?.suspendFailure) { _, failure in
+				// The VM is still running, so the window stays open to show why.
+				if failure != nil { closeConfirmed = false }
+			}
 			.onChange(of: guestPixelSize) { _, size in
 				rememberFitToWindowSize(size)
 			}
@@ -184,15 +239,33 @@ private struct VMRunnerContent: View {
 			} message: {
 				Text("Unsaved work in the guest may be lost — this is like pulling the plug.")
 			}
-			.confirmationDialog("Do you want to force “\(listing.name)” to power off?",
+			.confirmationDialog("Discard the saved state of “\(listing.name)”?",
+								isPresented: $isConfirmingDiscardSavedState, titleVisibility: .visible) {
+				Button("Discard and Restart", role: .destructive) {
+					guard (try? library.discardSavedState(listing)) != nil else { return }
+					runner.start(listing)
+				}
+			} message: {
+				Text("The virtual machine will restart with a normal boot instead of resuming. Unsaved work in the guest is lost — this is like pulling the plug at the moment it was suspended.")
+			}
+			.confirmationDialog("“\(listing.name)” is still running.",
 								isPresented: $isConfirmingClose, titleVisibility: .visible) {
+				if state == .running {
+					Button("Suspend") {
+						closeConfirmed = true
+						runner.suspend(listing.id)
+					}
+					.keyboardShortcut(.defaultAction)
+				}
 				Button("Force Stop", role: .destructive) {
 					closeConfirmed = true
 					runner.forceStop(listing.id)
 					dismiss()
 				}
 			} message: {
-				Text("Closing this window powers off the VM. Unsaved work in the guest may be lost.")
+				Text(state == .running
+					 ? "Closing this window stops the VM. Suspend it to pick up where you left off, or force it to power off, which may lose unsaved work in the guest."
+					 : "Closing this window powers off the VM. Unsaved work in the guest may be lost.")
 			}
 	}
 
@@ -232,17 +305,17 @@ private struct VMRunnerContent: View {
 		String(format: "%.0f GB", Double(bytes) / 1_073_741_824)
 	}
 
-	private func storageDescription(_ bundle: VMBundle) -> String {
-		guard let bytes = bundle.diskImageSizeInBytes else { return "—" }
-		let gigabytes = Double(bytes) / 1_073_741_824
-		if gigabytes >= 1024 {
-			return String(format: "%.0f TB", gigabytes / 1024)
-		}
-		return String(format: "%.0f GB", gigabytes)
-	}
-
 	@ViewBuilder private func statusOverlay(for state: VMRunState) -> some View {
 		switch state {
+		case .stopped where listing.isSuspended:
+			ContentUnavailableView {
+				Label("Suspended", systemImage: "pause.circle")
+			} description: {
+				Text("This virtual machine is suspended.\n\nPress Resume \(Image(systemName: "play.circle")) in the toolbar to pick up where it left off.")
+			}
+			.fixedSize()
+			.padding(.horizontal, 24)
+			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 		case .stopped:
 			// The builder form plus fixedSize overrides ContentUnavailableView's narrow description
 			// column, which would otherwise wrap this short sentence. fixedSize is applied to the whole
@@ -257,15 +330,28 @@ private struct VMRunnerContent: View {
 			.padding(.horizontal, 24)
 			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 		case .starting:
-			ProgressView("Starting…")
+			ProgressView(listing.isSuspended ? "Resuming…" : "Starting…")
+				.padding()
+				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+		case .suspending:
+			ProgressView("Suspending…")
 				.padding()
 				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
 		case .failed(let message):
-			ContentUnavailableView(
-				"Virtual Machine Stopped",
-				systemImage: "exclamationmark.triangle",
-				description: Text(message))
-				.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+			ContentUnavailableView {
+				Label("Virtual Machine Stopped", systemImage: "exclamationmark.triangle")
+			} description: {
+				Text(message)
+			} actions: {
+				// Still suspended after failing, so the failure was a resume: without this the only
+				// thing the toolbar offers is to try the same resume again.
+				if listing.isSuspended {
+					Button("Discard Saved State and Restart…") {
+						isConfirmingDiscardSavedState = true
+					}
+				}
+			}
+			.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
 		default:
 			EmptyView()
 		}

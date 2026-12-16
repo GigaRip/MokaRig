@@ -16,16 +16,21 @@ import Virtualization
 struct VMListing: Identifiable, Hashable, Sendable {
 	let bundle: VMBundle
 	let metadata: VMMetadata
+	/// The VM's snapshots, newest first.
+	var snapshots: [VMSnapshot] = []
+	/// Whether the VM is suspended: stopped, with its running state saved to resume from.
+	var isSuspended = false
 
 	var id: VMBundle.ID { bundle.id }
 
 	/// The VM's name — its bundle's folder name, the single source of truth.
 	var name: String { bundle.displayName }
 
-	// Include metadata so edits are detected — comparing only the bundle would let SwiftUI
-	// treat an edited VM as unchanged and skip refreshing the detail view.
+	// Include metadata and snapshots so edits are detected — comparing only the bundle would let
+	// SwiftUI treat an edited VM as unchanged and skip refreshing the detail view.
 	static func == (lhs: VMListing, rhs: VMListing) -> Bool {
-		lhs.bundle == rhs.bundle && lhs.metadata == rhs.metadata
+		lhs.bundle == rhs.bundle && lhs.metadata == rhs.metadata && lhs.snapshots == rhs.snapshots
+			&& lhs.isSuspended == rhs.isSuspended
 	}
 	func hash(into hasher: inout Hasher) { hasher.combine(bundle) }
 }
@@ -66,7 +71,8 @@ final class VMLibrary {
 			.compactMap { url in
 				let bundle = VMBundle(url: url)
 				guard let metadata = try? bundle.loadMetadata() else { return nil }
-				return VMListing(bundle: bundle, metadata: metadata)
+				return VMListing(bundle: bundle, metadata: metadata, snapshots: bundle.loadSnapshots(),
+								 isSuspended: bundle.hasSavedState)
 			}
 			.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 	}
@@ -135,6 +141,18 @@ final class VMLibrary {
 			?? VMListing(bundle: listing.bundle, metadata: metadata)
 	}
 
+	/// Makes a stopped VM's disk larger and rescans. The guest's partitions are left as they are;
+	/// extending them into the new space happens inside the guest.
+	/// - Throws: `VMError.diskResizeFailed` if the VM is suspended, since its saved state describes
+	///   the disk at its current size, or if the image can't be extended.
+	func growDisk(of listing: VMListing, toSizeInBytes newSize: UInt64) throws {
+		guard !listing.bundle.hasSavedState else {
+			throw VMError.diskResizeFailed("The virtual machine is suspended.")
+		}
+		try listing.bundle.growDiskImage(toSizeInBytes: newSize)
+		reload()
+	}
+
 	/// Renames a VM by moving its bundle folder, and rescans. Returns the renamed listing so callers
 	/// can follow the identity change, since a VM is identified by its bundle URL.
 	///
@@ -196,6 +214,9 @@ final class VMLibrary {
 
 		let newBundle = VMBundle(url: destination)
 		try? newBundle.hideFileExtension()
+		// A saved state restores only under the machine identifier it was saved with, and the
+		// duplicate is about to get its own.
+		try newBundle.discardSavedState()
 		try regenerateMachineIdentity(for: newBundle, guestOS: listing.metadata.guestOS)
 
 		var metadata = listing.metadata
@@ -217,7 +238,16 @@ final class VMLibrary {
 		var metadata = listing.metadata
 		metadata.cloneGroup = UUID()
 		try listing.bundle.save(metadata)
+		// A saved state restores only under the machine identifier it was saved with.
+		try listing.bundle.discardSavedState()
 		try? regenerateMachineIdentity(for: listing.bundle, guestOS: metadata.guestOS)
+		reload()
+	}
+
+	/// Throws away a suspended VM's saved state, so it next starts with a normal boot. To the guest
+	/// this is a power cut at the moment it was suspended.
+	func discardSavedState(_ listing: VMListing) throws {
+		try listing.bundle.discardSavedState()
 		reload()
 	}
 
@@ -242,6 +272,36 @@ final class VMLibrary {
 			let identifier = VZMacMachineIdentifier()
 			try identifier.dataRepresentation.write(to: bundle.machineIdentifierURL, options: .atomic)
 		}
+	}
+
+	/// Saves the VM's current state as a snapshot inside its bundle. The VM must be stopped.
+	func takeSnapshot(of listing: VMListing, named name: String) throws {
+		try listing.bundle.takeSnapshot(named: name)
+		reload()
+	}
+
+	/// Returns a VM to the state saved in one of its snapshots. The VM must be stopped.
+	/// - Parameter currentStateName: When non-nil, the state being replaced is first saved as a
+	///   snapshot with this name (an empty name gets the default), so the restore can be undone.
+	func restoreSnapshot(_ snapshot: VMSnapshot, of listing: VMListing, savingCurrentStateAs currentStateName: String? = nil) throws {
+		// Rescan even on failure: saving the current state may have succeeded before the restore threw.
+		defer { reload() }
+		if let currentStateName {
+			try listing.bundle.takeSnapshot(named: currentStateName)
+		}
+		try listing.bundle.restore(snapshot)
+	}
+
+	/// Renames one of a VM's snapshots.
+	func renameSnapshot(_ snapshot: VMSnapshot, of listing: VMListing, to newName: String) throws {
+		try listing.bundle.rename(snapshot, to: newName)
+		reload()
+	}
+
+	/// Permanently deletes one of a VM's snapshots.
+	func deleteSnapshot(_ snapshot: VMSnapshot, of listing: VMListing) throws {
+		try listing.bundle.delete(snapshot)
+		reload()
 	}
 
 	/// Stops attaching the installer media on future boots (the VM boots from its disk instead).

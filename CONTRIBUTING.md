@@ -26,7 +26,7 @@ A good bug report includes:
 Requirements:
 
 - A Mac with **Apple silicon** (the app uses the Virtualization framework and ships ARM64 only).
-- **macOS 26.5.2 or later** (the current deployment target).
+- **macOS 26 or later** (the current deployment target).
 - A matching version of **Xcode**.
 
 Then:
